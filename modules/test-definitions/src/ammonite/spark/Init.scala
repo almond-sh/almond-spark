@@ -28,8 +28,10 @@ object Init {
 
   // Extra Spark config injected into every session. SPARK_DRIVER_HOST is set by
   // the dockerized YARN test runner so that the ApplicationMaster can reach the
-  // driver back (see mill-in-docker-with-yarn-cluster.sh). Empty for the local
-  // and standalone tests, where the variable isn't set.
+  // driver back (see mill-in-docker-with-yarn-cluster.sh), and by the build for
+  // the Kubernetes tests so that the executor pods can (see KubernetesCluster in
+  // mill-build). Empty for the local and standalone tests, where the variable
+  // isn't set.
   private def extraConf: Seq[(String, String)] =
     sys.env.get("SPARK_DRIVER_HOST").toSeq.map(h => "spark.driver.host" -> h) ++
       sys.env.get("SPARK_YARN_JAVA_HOME").toSeq.flatMap { javaHome =>

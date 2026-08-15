@@ -59,4 +59,13 @@ object SparkVersions {
     SparkDistribution("3.5.8", hadoopVersion = "3", jvmId = "11")
   )
 
+  /** Distributions the Kubernetes tests run against
+    *
+    * All of them: they all ship `spark-kubernetes`, and support client mode (since Spark 2.4),
+    * which is the one ammonite-spark needs - the REPL is the driver. Should one of them turn out
+    * not to be able to talk to the cluster we run (each Spark version brings its own
+    * kubernetes-client, see `KubernetesCluster.nodeImage`), this is where to leave it out.
+    */
+  val kubernetesSparkDistributions = sparkDistributions
+
 }

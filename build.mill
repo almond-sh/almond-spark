@@ -384,6 +384,26 @@ trait ConnectSparkDistributionModule extends Cross.Module[SparkDistribution] {
   }
 }
 
+// Test files the Kubernetes tests read from both the driver (here) and the executors (in pods,
+// where this directory is mounted at the same path).
+def testResourcesDir = BuildCtx.workspaceRoot / "modules/test-definitions/resources"
+
+object `k8s-cluster` extends KubernetesCluster {
+  def mounts = Task.Sources(testResourcesDir)
+}
+
+object `spark-executor-image`
+    extends Cross[SparkExecutorImageModule](SparkVersions.kubernetesSparkDistributions)
+trait SparkExecutorImageModule extends SparkExecutorImage with Cross.Module[SparkDistribution] {
+  def kubernetesCluster = `k8s-cluster`
+  def sparkHome         = `spark-distribution`(crossValue).sparkHome
+  // the same JVM as the driver, see k8s-spark-distrib-tests (Spark 4 needs Java 17)
+  def javaVersion = Task(crossValue.jvmId)
+  def imageName = Task {
+    s"ammonite-spark/spark-executor:${crossValue.sparkVersion}-hadoop${crossValue.hadoopVersion}"
+  }
+}
+
 object `standalone-cluster` extends Cross[StandaloneClusterModule](SparkVersions.sparkDistributions)
 trait StandaloneClusterModule extends StandaloneCluster with Cross.Module[SparkDistribution] {
 
@@ -711,6 +731,35 @@ trait YarnTests     extends ScalaModule with Cross.Module[SparkMaven] with Spark
   def forkEnv = super.forkEnv() ++ Seq(
     "AMMSPARK_SPARK_VERSION" -> crossValue.sparkVersion
   )
+}
+
+object `k8s-spark-distrib-tests`
+    extends Cross[K8sSparkDistribTests](SparkVersions.kubernetesSparkDistributions)
+trait K8sSparkDistribTests extends ScalaModule with SparkTestsJvm with AmmSparkTests
+    with RunClasspathAsJars with Cross.Module[SparkDistribution] {
+  def sparkDistribution = `spark-distribution`(crossValue)
+  def scalaVersion      = sparkDistribution.scalaVersion
+  def sparkJvmId        = crossValue.jvmId
+  def moduleDeps = Seq(
+    `test-definitions`(sparkDistributionScalaVersions(crossValue))
+  )
+  def mvnDeps = super.mvnDeps() ++ testLoggingDeps(crossValue.sparkVersion)
+  def forkEnv = Task {
+    val cluster = `k8s-cluster`.cluster()
+    super.forkEnv() ++ sparkDistribution.testEnv() ++ Seq(
+      "K8S_MASTER"         -> cluster.master,
+      "K8S_EXECUTOR_IMAGE" -> `spark-executor-image`(crossValue).image().name,
+      // where the executor pods see testResourcesDir - the same path as here, see k8s-cluster
+      "K8S_MOUNTED_DIR" -> testResourcesDir.toString,
+      "INPUT_TXT_URL"   -> s"file://$testResourcesDir/input.txt",
+      // Spark reads the credentials of the cluster from there
+      "KUBECONFIG" -> cluster.kubeConfig.toString,
+      // These tests run in client mode, like the YARN ones: the driver is this very JVM, and the
+      // executor pods connect back to it - at an address that's routable from them, not at whatever
+      // the local hostname resolves to.
+      "SPARK_DRIVER_HOST" -> cluster.driverHost
+    )
+  }
 }
 
 object `yarn-spark-distrib-tests`
