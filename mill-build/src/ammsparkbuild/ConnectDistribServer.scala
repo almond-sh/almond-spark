@@ -17,7 +17,8 @@ trait ConnectDistribServer extends Module {
 
   def extraEnv: T[Map[String, String]] = Task(Map.empty)
 
-  /** Port the server listens on - cached for the same reason as [[ConnectServer.connectServerPort]] */
+  /** Port the server listens on - cached for the same reason as [[ConnectServer.connectServerPort]]
+    */
   def connectDistribServerPort: T[Int] = Task {
     ConnectServer.randomPort()
   }
