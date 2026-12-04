@@ -8,15 +8,12 @@ object Properties {
 
     val p = new JProperties
 
-    try
-      p.load(
-        getClass
-          .getClassLoader
-          .getResourceAsStream("ammonite/ammonite-spark.properties")
-      )
-    catch {
-      case _: NullPointerException =>
-    }
+    val is = getClass.getClassLoader.getResourceAsStream(
+      "ammonite/ammonite-spark.properties"
+    )
+    if (is != null)
+      try p.load(is)
+      finally is.close()
 
     p
   }

@@ -10,10 +10,11 @@ object Init {
     import java.nio.file.{Files, Paths}
     import scala.collection.JavaConverters._
 
-    Files.list(Paths.get(sys.env("SPARK_HOME"), "jars"))
-      .iterator()
-      .asScala
-      .toVector
+    val stream = Files.list(Paths.get(sys.env("SPARK_HOME"), "jars"))
+    val jars =
+      try stream.iterator().asScala.toVector
+      finally stream.close()
+    jars
       .filter { f =>
         val name = f.getFileName.toString
         !name.startsWith("scala-compiler") &&
@@ -104,10 +105,9 @@ object Init {
     s"""
             @ interp.load.cp {
             @   import java.nio.file.{Files, Paths},  scala.collection.JavaConverters._
-            @   Files.list(Paths.get(s"$${sys.env("SPARK_HOME")}/jars"))
-            @     .iterator()
-            @     .asScala
-            @     .toVector
+            @   val stream = Files.list(Paths.get(s"$${sys.env("SPARK_HOME")}/jars"))
+            @   val jars = try stream.iterator().asScala.toVector finally stream.close()
+            @   jars
             @     .filter(f => !f.getFileName.toString.startsWith("scala-compiler") && !f.getFileName.toString.startsWith("scala-reflect") && !f.getFileName.toString.startsWith("scala-library") && !f.getFileName.toString.startsWith("spark-repl_"))
             @     .sortBy(_.getFileName.toString)
             @     .map(os.Path(_))

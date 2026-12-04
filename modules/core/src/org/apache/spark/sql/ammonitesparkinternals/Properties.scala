@@ -6,17 +6,12 @@ object Properties {
 
     val p = new java.util.Properties
 
-    try
-      p.load(
-        getClass
-          .getClassLoader
-          .getResourceAsStream(
-            "org/apache/spark/sql/ammonitesparkinternals/ammonite-spark.properties"
-          )
-      )
-    catch {
-      case _: NullPointerException =>
-    }
+    val is = getClass.getClassLoader.getResourceAsStream(
+      "org/apache/spark/sql/ammonitesparkinternals/ammonite-spark.properties"
+    )
+    if (is != null)
+      try p.load(is)
+      finally is.close()
 
     p
   }

@@ -570,10 +570,11 @@ class AmmoniteSparkSessionBuilder(implicit
           f.toASCIIString.contains("/scala-reflect") ||
           f.toASCIIString.contains("/scala-compiler")
         }
-        val fromSparkDistrib = Files.list(Paths.get(sparkHome).resolve("jars"))
-          .iterator()
-          .asScala
-          .toSeq
+        val fromSparkDistrib = {
+          val stream = Files.list(Paths.get(sparkHome).resolve("jars"))
+          try stream.iterator().asScala.toVector
+          finally stream.close()
+        }
           .filter { p =>
             val name = p.getFileName.toString
             !name.startsWith("scala-library-") &&
