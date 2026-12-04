@@ -681,16 +681,24 @@ class AmmoniteSparkSessionBuilder(implicit
     if (disableProgressBars0)
       AmmoniteSparkSessionBuilder.disableProgressBars(session.sparkContext)
 
-    for (api <- Option(replApi))
-      api.sess.frames.head.addHook {
-        new ammonite.util.Frame.Hook {
-          def addClasspath(additional: Seq[URL]): Unit = {
-            val toBeSent0 = toBeSent(additional.map(_.toURI))
-            for (uri <- toBeSent0)
-              session.sparkContext.addJar(uri.toASCIIString)
+    // Send JARs added later on in the session (via import $ivy, interp.load.cp, …) to Spark
+    if (sendSparkJars0)
+      for (api <- Option(replApi))
+        api.sess.frames.head.addHook {
+          new ammonite.util.Frame.Hook {
+            def addClasspath(additional: Seq[URL]): Unit =
+              if (!session.sparkContext.isStopped) {
+                val toBeSent0 = toBeSent(
+                  additional
+                    // directories and such can't be passed to SparkContext#addJar
+                    .filter(AmmoniteSparkSessionBuilder.shouldPassToSpark)
+                    .map(_.toURI)
+                )
+                for (uri <- toBeSent0)
+                  session.sparkContext.addJar(uri.toASCIIString)
+              }
           }
         }
-      }
 
     session
   }
