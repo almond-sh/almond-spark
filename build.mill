@@ -561,6 +561,8 @@ trait LocalTests     extends ScalaModule with Cross.Module[SparkMaven] with With
   def mvnDeps =
     super.mvnDeps() ++
       Seq(
+        // for ScriptFileTests, that runs scripts with ammonite.AmmoniteMain
+        Deps.ammonite.exclude(("com.google.guava", "guava")),
         Deps.ammoniteCompiler.exclude(("com.google.guava", "guava")),
         Deps.ammoniteRepl.exclude(("com.google.guava", "guava")),
         Deps.utest
@@ -568,7 +570,10 @@ trait LocalTests     extends ScalaModule with Cross.Module[SparkMaven] with With
       testLoggingDeps(crossValue.sparkVersion)
 
   def forkEnv = super.forkEnv() ++ Seq(
-    "AMMSPARK_SPARK_VERSION" -> crossValue.sparkVersion
+    "AMMSPARK_SPARK_VERSION" -> crossValue.sparkVersion,
+    // class path of the JVMs ScriptFileTests runs scripts in
+    "AMMSPARK_AMMONITE_CLASSPATH" ->
+      resolvedRunMvnDeps().map(_.path.toString).mkString(java.io.File.pathSeparator)
   )
 }
 

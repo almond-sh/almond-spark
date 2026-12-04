@@ -75,7 +75,12 @@ object Init {
     conf: Seq[(String, String)],
     prependBuilderCalls: Seq[String] = Nil,
     loadSparkSql: Boolean = true
-  ): String = {
+  ): String =
+    scriptImports(sparkVersion, loadSparkSql) + "\n" +
+      scriptSession(master, sparkVersion, conf, prependBuilderCalls)
+
+  /** Loads Spark and ammonite-spark, from code meant to be run as a script (no `@` prompts) */
+  def scriptImports(sparkVersion: String, loadSparkSql: Boolean = true): String = {
 
     val optionalSparkSqlImport =
       if (loadSparkSql)
@@ -86,15 +91,26 @@ object Init {
     s"""${optionalSparkSqlImport.fold("")(_ + "; ")}
        |import $$ivy.`sh.almond::ammonite-spark:$version`
        |import org.apache.spark.sql._
-       |
-       |assert(org.apache.spark.SPARK_VERSION == "$sparkVersion") // sanity check
+       |""".stripMargin
+  }
+
+  /** Creates a `SparkSession`, from code meant to be run as a script (no `@` prompts)
+    *
+    * Expects the code from [[scriptImports]] to have been run before.
+    */
+  def scriptSession(
+    master: String,
+    sparkVersion: String,
+    conf: Seq[(String, String)],
+    prependBuilderCalls: Seq[String] = Nil
+  ): String =
+    s"""assert(org.apache.spark.SPARK_VERSION == "$sparkVersion") // sanity check
        |
        |val spark = AmmoniteSparkSession.builder()${prependBuilderCalls.mkString}.appName("test-ammonite-spark").master("$master")${(conf ++ extraConf).map(
         t => s".config($q${t._1}$q, $q${t._2}$q)"
       ).mkString}.getOrCreate()
        |def sc = spark.sparkContext
        |""".stripMargin
-  }
 
   def sparkHomeInit(
     master: String,

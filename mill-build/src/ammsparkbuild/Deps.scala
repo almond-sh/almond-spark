@@ -5,6 +5,7 @@ import mill.scalalib.*
 object Deps {
   // Since 3.1, Ammonite modules are cross-versioned against the Scala binary version
   // (ammonite-repl_2.13) rather than the full one (ammonite-repl_2.13.11)
+  def ammonite         = mvn"sh.almond.ammonite::ammonite:${Versions.ammonite}"
   def ammoniteCompiler = mvn"sh.almond.ammonite::ammonite-compiler:${Versions.ammonite}"
   def ammoniteReplApi  = mvn"sh.almond.ammonite::ammonite-repl-api:${Versions.ammonite}"
   def ammoniteRepl     = mvn"sh.almond.ammonite::ammonite-repl:${Versions.ammonite}"
