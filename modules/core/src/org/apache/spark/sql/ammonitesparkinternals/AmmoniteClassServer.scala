@@ -25,7 +25,7 @@ final class AmmoniteClassServer private[ammonitesparkinternals] (
 
   private val handler: HttpHandler = { (exchange: HttpExchange) =>
     try {
-      val path = exchange.getRequestURI.getPath.stripPrefix("/").stripSuffix(".class")
+      val path = exchange.getRequestURI.getPath.dropWhile(_ == '/').stripSuffix(".class")
       val (status, contentType, body) =
         if (exchange.getRequestMethod == "GET" || exchange.getRequestMethod == "HEAD")
           classBytes(path) match {
@@ -40,8 +40,10 @@ final class AmmoniteClassServer private[ammonitesparkinternals] (
         exchange.sendResponseHeaders(status, -1L)
       }
       else {
-        exchange.sendResponseHeaders(status, body.length.toLong)
-        exchange.getResponseBody.write(body)
+        // -1 means no body (0 would mean "chunked encoding")
+        exchange.sendResponseHeaders(status, if (body.isEmpty) -1L else body.length.toLong)
+        if (body.nonEmpty)
+          exchange.getResponseBody.write(body)
       }
     }
     finally exchange.close()
@@ -68,7 +70,7 @@ final class AmmoniteClassServer private[ammonitesparkinternals] (
     catch {
       case e: Throwable =>
         executor.shutdown()
-        throw new Exception(s"Error starting class server at $uri", e)
+        throw new Exception(s"Error starting class server at $bindTo:$port", e)
     }
 
   def stop(): Unit = {
@@ -76,14 +78,14 @@ final class AmmoniteClassServer private[ammonitesparkinternals] (
     executor.shutdown()
   }
 
+  /** The port the server listens on (differs from `port` if `port` is 0) */
+  def actualPort: Int =
+    server.getAddress.getPort
+
   def uri = {
-    val sparkBinaryVersion =
-      org.apache.spark.SPARK_VERSION
-        .split('.')
-        .take(2)
-        .mkString("")
-        .toInt
-    val uriStr = if (sparkBinaryVersion >= 32) s"http://$host:$port/" else s"http://$host:$port"
+    val uriStr =
+      if (SparkVersion.isAtLeast(3, 2)) s"http://$host:$actualPort/"
+      else s"http://$host:$actualPort"
     new URI(uriStr)
   }
 
@@ -112,21 +114,41 @@ object AmmoniteClassServer {
     // Don't let requests escape the class directories
     val segments = path.split('/')
     def validPath =
-      segments.nonEmpty && segments.forall(s => s.nonEmpty && s != "." && s != "..")
+      segments.nonEmpty &&
+      segments.forall { s =>
+        s.nonEmpty && s != "." && s != ".." &&
+        // path separators or drive letters on Windows
+        !s.contains('\\') && !s.contains(':')
+      }
 
-    def fromDirs =
+    def fromDirs = {
+      // path is passed without its ".class" extension, but the files on disk have it
+      val fileSegments = segments.init :+ (segments.last + ".class")
       frames
         .iterator
         .flatMap(_.classpath)
         .filter(_.getProtocol == "file")
         .map(url => new File(url.toURI))
         .filter(_.isDirectory)
-        .map(segments.foldLeft(_)(new File(_, _)))
-        .collectFirst { case f if f.isFile => Files.readAllBytes(f.toPath) }
+        .map { dir =>
+          val dirPath = dir.toPath.toAbsolutePath.normalize
+          (dirPath, fileSegments.foldLeft(dirPath)(_.resolve(_)).normalize)
+        }
+        .collectFirst {
+          case (dirPath, f) if f.startsWith(dirPath) && Files.isRegularFile(f) =>
+            Files.readAllBytes(f)
+        }
+    }
 
     fromClassMaps.orElse(if (validPath) fromDirs else None)
   }
 
+  /** Finds a port that's currently available
+    *
+    * Prefer passing 0 as port to [[AmmoniteClassServer]], which picks an available port itself,
+    * rather than using this, as the port returned here might be taken by another process before we
+    * use it.
+    */
   def randomPort(): Int = {
     val s    = new ServerSocket(0)
     val port = s.getLocalPort
@@ -136,8 +158,9 @@ object AmmoniteClassServer {
 
   private def maxPortAttempts = 100
 
-  def availablePortFrom(from: Int): Int =
-    Iterator.range(from, math.min(from + maxPortAttempts, 65536))
+  def availablePortFrom(from: Int): Int = {
+    val until = math.min(from + maxPortAttempts, 65536)
+    Iterator.range(from, until)
       .find { port =>
         try {
           new ServerSocket(port).close()
@@ -149,8 +172,9 @@ object AmmoniteClassServer {
       }
       .getOrElse {
         throw new IOException(
-          s"No available port found between $from and ${from + maxPortAttempts - 1}"
+          s"No available port found between $from and ${until - 1}"
         )
       }
+  }
 
 }

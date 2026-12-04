@@ -580,7 +580,8 @@ class AmmoniteSparkSessionBuilder(implicit
             val classServer = new AmmoniteClassServer(
               host(),
               bindAddress(),
-              options0.get("spark.repl.class.port").fold(AmmoniteClassServer.randomPort())(_.toInt),
+              // 0 lets the server pick an available port itself
+              options0.get("spark.repl.class.port").fold(0)(_.toInt),
               replApi.sess.frames
             )
             classServerOpt = Some(classServer)
