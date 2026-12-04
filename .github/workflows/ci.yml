@@ -157,13 +157,30 @@ jobs:
       with:
         disableFallback: true
     - run: ./mill.bat -i "standalone-tests.3_5_8__3__8.testForked"
-      # Fail rather than hang for hours if something gets stuck on Windows
-      timeout-minutes: 45
-    - name: Print Spark master and worker logs
+      # Fail rather than hang for hours if something gets stuck on Windows (this
+      # takes about 4 minutes on Linux)
+      timeout-minutes: 20
+    - name: Print Spark logs
       if: failure()
       run: |
-        Get-ChildItem out/standalone-cluster -Recurse -File -Include *.out,stdout,stderr -ErrorAction SilentlyContinue |
-          ForEach-Object { "----- $($_.FullName) -----"; Get-Content $_.FullName }
+        function Show($f) { "----- $($f.FullName) -----"; Get-Content $f.FullName }
+        # Master and worker
+        Get-ChildItem out/standalone-cluster -Recurse -File -Filter *.out -ErrorAction SilentlyContinue |
+          ForEach-Object { Show $_ }
+        # Executors, under <worker work dir>/<app id>/<executor id>/. If they keep failing,
+        # the worker keeps launching new ones, so only print a few of them per app.
+        Get-ChildItem out/standalone-cluster -Recurse -Directory -Filter app-* -ErrorAction SilentlyContinue |
+          ForEach-Object {
+            $executors = @(Get-ChildItem $_.FullName -Directory | Sort-Object { [int]$_.Name })
+            "===== $($_.FullName): $($executors.Count) executor(s) ====="
+            ($executors | Select-Object -First 2) + ($executors | Select-Object -Last 1) |
+              Select-Object -Unique |
+              ForEach-Object { Get-ChildItem $_.FullName -File -Include stdout,stderr -Recurse } |
+              ForEach-Object { Show $_ }
+          }
+        # Drivers (the test REPL sessions)
+        Get-ChildItem out/standalone-tests -Recurse -File -Filter spark.log* -ErrorAction SilentlyContinue |
+          ForEach-Object { Show $_ }
 
   # A single YARN test run on Windows. GitHub-hosted Windows runners can't run Linux
   # containers, so the YARN cluster runs in WSL 1 instead (without Docker), while the
