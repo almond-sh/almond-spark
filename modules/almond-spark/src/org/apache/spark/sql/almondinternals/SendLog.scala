@@ -166,7 +166,7 @@ object SendLog {
     outputHandler: OutputHandler
   ): SendLog = {
 
-    lazy val sendLog = new SendLog(f, commHandler, prefix = Option(prefix))
+    val sendLog = new SendLog(f, commHandler, prefix = Option(prefix))
 
     val id = Id.generate()
     val data = DisplayData(
@@ -174,7 +174,8 @@ object SendLog {
       idOpt = Some(id)
     )
     outputHandler.display(data)
-    val commName = s"spark-logs-$id"
+    // The JS code of jsInit opens a comm with that target once it's ready to receive logs
+    val commName = s"${sendLog.commTarget}-starting"
     commHandler.receiver(
       commName,
       onOpen = (_, _) => {
@@ -199,6 +200,8 @@ object SendLog {
     sendLog
   }
 
+  // Only works in the classic Jupyter Notebook (< 7), not in JupyterLab or Notebook >= 7,
+  // where the JavaScript of outputs can't access the kernel.
   private def jsInit(target: String): String =
     s"""
       if (typeof Jupyter != "undefined") {
