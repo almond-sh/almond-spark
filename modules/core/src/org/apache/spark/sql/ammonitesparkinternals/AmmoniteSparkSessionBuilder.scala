@@ -32,6 +32,14 @@ object AmmoniteSparkSessionBuilder {
       dir
   }
 
+  /** Escapes `s`, so that it can be put in HTML text or attribute values */
+  private[sql] def htmlEscape(s: String): String =
+    s.replace("&", "&amp;")
+      .replace("<", "&lt;")
+      .replace(">", "&gt;")
+      .replace("\"", "&quot;")
+      .replace("'", "&#39;")
+
   /** The value of an environment variable, if it's set and not empty */
   private def envVar(name: String): Option[String] =
     sys.env.get(name).map(_.trim).filter(_.nonEmpty)
@@ -401,7 +409,7 @@ class AmmoniteSparkSessionBuilder(implicit
     } {
       printLine(
         s"Loading spark conf from ${AmmoniteSparkSessionBuilder.prettyDir(path)}",
-        s"Loading spark conf from <code>${AmmoniteSparkSessionBuilder.prettyDir(path)}</code>"
+        s"Loading spark conf from <code>${AmmoniteSparkSessionBuilder.htmlEscape(AmmoniteSparkSessionBuilder.prettyDir(path))}</code>"
       )
       loadConf(path)
     }
@@ -701,7 +709,7 @@ class AmmoniteSparkSessionBuilder(implicit
             case Some(dir) =>
               printLine(
                 s"Adding Hadoop conf dir ${AmmoniteSparkSessionBuilder.prettyDir(dir)} to classpath",
-                s"Adding Hadoop conf dir <code>${AmmoniteSparkSessionBuilder.prettyDir(dir)}</code> to classpath"
+                s"Adding Hadoop conf dir <code>${AmmoniteSparkSessionBuilder.htmlEscape(AmmoniteSparkSessionBuilder.prettyDir(dir))}</code> to classpath"
               )
               interpApi.load.cp(os.Path(dir, os.pwd))
           }
@@ -720,7 +728,7 @@ class AmmoniteSparkSessionBuilder(implicit
             case Some(dir) =>
               printLine(
                 s"Adding Hive conf dir ${AmmoniteSparkSessionBuilder.prettyDir(dir)} to classpath",
-                s"Adding Hive conf dir <code>${AmmoniteSparkSessionBuilder.prettyDir(dir)}</code> to classpath"
+                s"Adding Hive conf dir <code>${AmmoniteSparkSessionBuilder.htmlEscape(AmmoniteSparkSessionBuilder.prettyDir(dir))}</code> to classpath"
               )
               interpApi.load.cp(os.Path(dir, os.pwd))
           }
