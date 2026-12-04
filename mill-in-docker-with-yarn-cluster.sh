@@ -123,6 +123,8 @@ dump_yarn_logs() {
 
 cleanup() {
   STATUS=$?
+  # don't run twice (upon a signal, then upon exit)
+  trap - EXIT INT TERM
   if [ "$STATUS" != 0 ]; then
     echo "Tests failed (exit code $STATUS), dumping YARN logs" 1>&2
     dump_yarn_logs
@@ -131,7 +133,10 @@ cleanup() {
   docker rm -f "$NAMENODE"
 }
 
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+# exiting runs cleanup via the EXIT trap
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 
 CACHE="${YARN_CACHE:-"$(pwd)/target/yarn"}"
@@ -276,11 +281,12 @@ if ! docker exec -t "$NAMENODE" /usr/local/hadoop/bin/hdfs dfs -ls hdfs:///user/
   (docker exec -i "$NAMENODE" /usr/local/hadoop/bin/hdfs dfs -put - "$INPUT_TXT_URL") < modules/test-definitions/resources/input.txt
 fi
 
-if [ ! -d "$HADOOP_CONF_CACHE" ]; then
-  echo "Getting Hadoop conf dir"
-  mkdir -p "$HADOOP_CONF_CACHE"
-  docker exec "$NAMENODE" tar -C /usr/local/hadoop/etc/hadoop -cf - . | tar -C "$HADOOP_CONF_CACHE" -xf -
-fi
+# Always refresh it, as it contains the IP of the namenode container, which can
+# change if the container is re-created
+echo "Getting Hadoop conf dir"
+rm -rf "$HADOOP_CONF_CACHE"
+mkdir -p "$HADOOP_CONF_CACHE"
+docker exec "$NAMENODE" tar -C /usr/local/hadoop/etc/hadoop -cf - . | tar -C "$HADOOP_CONF_CACHE" -xf -
 
 echo cat "$HADOOP_CONF_CACHE/core-site.xml"
 cat "$HADOOP_CONF_CACHE/core-site.xml"
@@ -320,9 +326,13 @@ fi
 cat >> "$CACHE/run.sh" << EOF
 $(if [ "$INTERACTIVE" = 0 ]; then echo "export CI=true"; fi)
 
-cat > .mill-jvm-opts << FOO
+# Don't leave that file around in the (mounted) repository
+if [ ! -e .mill-jvm-opts ]; then
+  cat > .mill-jvm-opts << FOO
 -Xmx1g
 FOO
+  trap 'rm -f .mill-jvm-opts' EXIT
+fi
 
 eval "\$(coursier java --env --jvm $JVM_VERSION)"
 $(if [ -n "$SPARK_YARN_JAVA_HOME" ]; then echo "export SPARK_YARN_JAVA_HOME=$SPARK_YARN_JAVA_HOME"; fi)
@@ -344,8 +354,9 @@ export AMMONITE_SPARK_FORCED_VERSION="0.1-SNAPSHOT"
 export AMMONITE_SPARK_FORCED_COMMIT_HASH="XXXX"
 
 echo "Hadoop cluster version (from ResourceManager): \$HADOOP_CLUSTER_VERSION"
-echo exec ./mill -i "\$@"
-exec ./mill -i "\$@"
+echo ./mill -i "\$@"
+# not exec-ing, so that the EXIT trap above runs
+./mill -i "\$@"
 EOF
 
 chmod +x "$CACHE/run.sh"
