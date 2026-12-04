@@ -24,6 +24,13 @@ object Deps {
   def scalaKernelApi            = mvn"sh.almond::scala-kernel-api:${Versions.almond}"
   def almondApi                 = mvn"sh.almond::api:${Versions.almond}"
   def scalatags                 = mvn"com.lihaoyi::scalatags:0.13.1"
+  // The Spark Connect client ammonite-spark-connect is compiled against. Only the 3.5 line is
+  // built for both Scala 2.12 and 2.13, and the types it exposes that Spark 4 moved
+  // (Artifact, the session and builder classes) are all accessed reflectively.
+  def sparkConnectClient =
+    mvn"org.apache.spark::spark-connect-client-jvm:${Versions.sparkConnectClient}"
+  def sparkConnectServer(sparkVersion: String) =
+    mvn"org.apache.spark::spark-connect:$sparkVersion"
   def sparkSql(sv: String) = {
     val ver =
       if (sv.startsWith("2.12.")) "2.4.0"

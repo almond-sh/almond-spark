@@ -9,6 +9,21 @@ $ ./mill standalone-tests.testForked
 ```
 Note that this command downloads a Spark distribution itself, starts a master and one slave, and shuts them down when the command exits.
 
+Run the Spark Connect tests, against a server started from Maven artifacts, with
+```
+$ ./mill connect-tests._.testForked
+```
+This command starts a Spark Connect server itself - no Spark distribution and no `SPARK_HOME`
+needed - and shuts it down when the command exits. The cross values pair a server and a client
+Spark version, one of which has them differ on purpose.
+
+Run the Spark Connect tests _against a server started from a provided spark distribution_ with
+```
+$ ./mill connect-spark-distrib-tests._.testForked
+```
+This one downloads a Spark distribution, injects the `spark-connect` JAR in it (Spark 3.5
+distributions don't ship it), and starts the server with `sbin/start-connect-server.sh`.
+
 Run the tests against a YARN cluster with
 ```
 $ ./mill-in-docker-with-yarn-cluster.sh yarn-tests.__.testForked
