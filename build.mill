@@ -210,6 +210,19 @@ trait Core  extends CrossScalaModule with WithPropertyFile with AmmSparkPublishM
   }
 }
 
+// Spark Connect support. A separate artifact rather than something core hosts: core compiles
+// against classic spark-sql, which collides with the Connect client on
+// org.apache.spark.sql.SparkSession. The two must never end up on the same class path, and
+// distinct artifact names make that a resolution problem rather than a NoSuchMethodError.
+object connect extends Cross[Connect](Versions.scala)
+trait Connect extends CrossScalaModule with AmmSparkPublishModule with AmmSparkMima {
+  def artifactName = "ammonite-spark-connect"
+  def compileMvnDeps = super.compileMvnDeps() ++ Seq(
+    Deps.ammoniteReplApi,
+    Deps.sparkConnectClient
+  )
+}
+
 object `almond-spark` extends Cross[AlmondSpark](Versions.scala)
 trait AlmondSpark     extends CrossScalaModule with AmmSparkPublishModule
     with AmmSparkMima {
@@ -275,6 +288,7 @@ def testRepo: T[PathRef] = {
     Seq(`spark-stubs_24`, `spark-stubs_30`) ++
       `spark-stubs_32`.crossModules ++
       core.crossModules ++
+      connect.crossModules ++
       `almond-spark`.crossModules ++
       `almond-toree-spark`.crossModules
 
@@ -332,6 +346,42 @@ trait SparkDistributionModule extends Cross.Module[SparkDistribution] {
   }
 }
 
+// Like `spark-distribution`, but with the Connect server JAR injected rather than our REPL stubs:
+// Spark 3.5 distributions ship no Connect JAR at all (Spark 4.x ones do).
+object `connect-spark-distribution`
+    extends Cross[ConnectSparkDistributionModule](SparkVersions.sparkConnectDistributions)
+trait ConnectSparkDistributionModule extends Cross.Module[SparkDistribution] {
+
+  def sparkVersion = crossValue.sparkVersion
+
+  def scalaVersion = Task {
+    sparkDistributionScalaVersions(crossValue)
+  }
+
+  def javaHome = Task {
+    PathRef(JavaHomes.get(s"temurin:${crossValue.jvmId}"))
+  }
+
+  def sparkHome = Task {
+    val sparkDir = SparkHome.createDistributionUnder(
+      Task.dest,
+      sparkVersion,
+      crossValue.hadoopVersion,
+      extraJars = Seq(ConnectDistribServer.serverJar(sparkVersion, scalaVersion()))
+    )
+
+    PathRef(sparkDir)
+  }
+
+  def extraEnv: T[Map[String, String]] = Task {
+    val javaHome0 = javaHome().path
+    Map(
+      "JAVA_HOME" -> javaHome0.toString,
+      "PATH" -> s"${javaHome0 / "bin"}${java.io.File.pathSeparator}${sys.env.getOrElse("PATH", "")}"
+    )
+  }
+}
+
 object `standalone-cluster` extends Cross[StandaloneClusterModule](SparkVersions.sparkDistributions)
 trait StandaloneClusterModule extends StandaloneCluster with Cross.Module[SparkDistribution] {
 
@@ -340,13 +390,7 @@ trait StandaloneClusterModule extends StandaloneCluster with Cross.Module[SparkD
   private def jvmId = crossValue.jvmId
 
   def javaHome = Task {
-    val fileCache = coursier.cache.FileCache()
-    val jvmCache = coursier.jvm.JvmCache()
-      .copy(archiveCache = coursier.cache.ArchiveCache().copy(cache = fileCache))
-      .withDefaultIndex
-    val javaHome = coursier.jvm.JavaHome().withCache(jvmCache)
-    val home     = javaHome.get(jvmId).unsafeRun()(using fileCache.ec)
-    PathRef(os.Path(home.getAbsoluteFile))
+    PathRef(JavaHomes.get(jvmId))
   }
 
   def scalaVersion = sparkDistribution.scalaVersion
@@ -427,9 +471,10 @@ trait SparkTestsJvm extends JavaModule {
       super.javacOptions
 }
 
-lazy val sparkDistributionScalaVersions = SparkVersions.sparkDistributions
-  .map(d => d -> SparkHome.scalaVersionFromSparkDistribVersion(d.sparkVersion, d.hadoopVersion))
-  .toMap
+lazy val sparkDistributionScalaVersions =
+  (SparkVersions.sparkDistributions ++ SparkVersions.sparkConnectDistributions)
+    .map(d => d -> SparkHome.scalaVersionFromSparkDistribVersion(d.sparkVersion, d.hadoopVersion))
+    .toMap
 
 lazy val allScalaVersions = (Versions.scala ++ sparkDistributionScalaVersions.values).distinct
 
@@ -523,6 +568,77 @@ trait LocalTests     extends ScalaModule with Cross.Module[SparkMaven] with With
   def forkEnv = super.forkEnv() ++ Seq(
     "AMMSPARK_SPARK_VERSION" -> crossValue.sparkVersion
   )
+}
+
+// Spark Connect tests, against a server started from Maven artifacts - the Connect counterpart of
+// local-tests. See connect-spark-distrib-tests below for the Spark distribution based ones.
+object `connect-tests` extends Cross[ConnectTests](SparkVersions.sparkConnectVersions)
+trait ConnectTests     extends ScalaModule with Cross.Module[SparkConnect] with WithPropertyFile
+    with WithDependencyResourceFile
+    with SparkTestsJvm with AmmSparkTests with ConnectServer {
+
+  private def sv = crossValue.scalaVersion
+  def sparkJvmId = crossValue.jvmId
+
+  def scalaVersion = sv
+
+  def connectServerSparkVersion = crossValue.serverSparkVersion
+  def connectServerScalaVersion = crossValue.scalaVersion
+  def connectServerJvmId        = s"temurin:${crossValue.jvmId}"
+
+  def propertyFilePath       = os.sub / "ammonite/ammonite-spark.properties"
+  def versionInProperties    = connect(sv).publishVersion()
+  def dependencyResourcePath = os.sub / "ammonite/spark/amm-test-dependencies.txt"
+
+  def moduleDeps = Seq(
+    `test-definitions`(sv)
+  )
+
+  def mvnDeps =
+    super.mvnDeps() ++
+      Seq(
+        Deps.ammoniteCompiler.exclude(("com.google.guava", "guava")),
+        Deps.ammoniteRepl.exclude(("com.google.guava", "guava")),
+        Deps.utest
+      ) ++
+      testLoggingDeps(crossValue.clientSparkVersion)
+
+  def forkEnv = Task {
+    super.forkEnv() ++
+      connectServerTestEnv() ++
+      Seq("AMMSPARK_SPARK_VERSION" -> crossValue.clientSparkVersion)
+  }
+}
+
+// Spark Connect tests, against a server started from a Spark distribution with
+// sbin/start-connect-server.sh - the Connect counterpart of standalone-tests.
+object `connect-spark-distrib-tests`
+    extends Cross[ConnectSparkDistribTests](SparkVersions.sparkConnectDistributions)
+trait ConnectSparkDistribTests extends ScalaModule with Cross.Module[SparkDistribution]
+    with SparkTestsJvm with AmmSparkTests with ConnectDistribServer {
+
+  private def distribution = `connect-spark-distribution`(crossValue)
+
+  def sparkJvmId   = crossValue.jvmId
+  def scalaVersion = distribution.scalaVersion
+  def sparkHome    = distribution.sparkHome
+  def extraEnv     = distribution.extraEnv
+
+  def moduleDeps = Seq(
+    `test-definitions`(sparkDistributionScalaVersions(crossValue))
+  )
+
+  def mvnDeps = super.mvnDeps() ++ testLoggingDeps(crossValue.sparkVersion)
+
+  def forkEnv = Task {
+    // Brings the Connect server up before the tests run
+    val server = connectDistribServer()
+    super.forkEnv() ++ Seq(
+      "SPARK_REMOTE"                  -> server.remote,
+      "AMMSPARK_SPARK_VERSION"        -> crossValue.sparkVersion,
+      "AMMSPARK_SERVER_SPARK_VERSION" -> crossValue.sparkVersion
+    )
+  }
 }
 
 object `local-spark-distrib-tests`

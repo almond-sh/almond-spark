@@ -25,6 +25,8 @@ jobs:
       yarn-tests: ${{ steps.list.outputs.yarn-tests }}
       local-spark-distrib-tests: ${{ steps.list.outputs.local-spark-distrib-tests }}
       yarn-spark-distrib-tests: ${{ steps.list.outputs.yarn-spark-distrib-tests }}
+      connect-tests: ${{ steps.list.outputs.connect-tests }}
+      connect-spark-distrib-tests: ${{ steps.list.outputs.connect-spark-distrib-tests }}
     steps:
     - uses: actions/checkout@v7
       with:
@@ -35,7 +37,7 @@ jobs:
         disableFallback: true
     - id: list
       run: |
-        MODULES="local-tests standalone-tests yarn-tests local-spark-distrib-tests yarn-spark-distrib-tests"
+        MODULES="local-tests standalone-tests yarn-tests local-spark-distrib-tests yarn-spark-distrib-tests connect-tests connect-spark-distrib-tests"
         SELECTOR="{$(echo $MODULES | tr ' ' ',')}[_].testForked"
         HEAD_SHA="$(git rev-parse HEAD)"
         SELECTIVE=false
@@ -112,6 +114,41 @@ jobs:
     - run: |
         CROSS="$(echo '${{ matrix.cross }}' | sed 's/\./_/g; s/-/__/g')"
         ./mill "standalone-tests.$CROSS.testForked"
+
+  connect-tests:
+    needs: list-tests
+    if: needs.list-tests.outputs.connect-tests != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cross: ${{ fromJson(needs.list-tests.outputs.connect-tests) }}
+    steps:
+    - uses: actions/checkout@v7
+    - uses: coursier/cache-action@v9
+      with:
+        disableFallback: true
+    # the cross value is like "3.5.8-3.5.8-2.13.11-11" (server / client Spark, Scala, JVM versions)
+    - run: |
+        CROSS="$(echo '${{ matrix.cross }}' | sed 's/\./_/g; s/-/__/g')"
+        ./mill "connect-tests.$CROSS.testForked"
+
+  connect-distrib-tests:
+    needs: list-tests
+    if: needs.list-tests.outputs.connect-spark-distrib-tests != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cross: ${{ fromJson(needs.list-tests.outputs.connect-spark-distrib-tests) }}
+    steps:
+    - uses: actions/checkout@v7
+    - uses: coursier/cache-action@v9
+      with:
+        disableFallback: true
+    - run: |
+        CROSS="$(echo '${{ matrix.cross }}' | sed 's/\./_/g; s/-/__/g')"
+        ./mill "connect-spark-distrib-tests.$CROSS.testForked"
 
   yarn-tests:
     needs: list-tests

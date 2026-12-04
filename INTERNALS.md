@@ -20,3 +20,7 @@ The code entered by the user during the session is compiled and results in extra
 ## `AmmoniteSparkSession` vs `SparkSession`
 
 See the [README](README.md#ammonitesparksession-vs-sparksession) for what `AmmoniteSparkSession.builder()` does on top of `SparkSession.builder()`.
+
+## What about Spark Connect?
+
+Under [Spark Connect](https://spark.apache.org/docs/latest/spark-connect-overview.html), the Ammonite process is no longer the driver, so most of the above doesn't apply: there is no `spark.jars` / `spark.yarn.jars` to compute, no class server, and no `SparkContext`. The classes compiled at the prompt and the JARs loaded in the session are uploaded to the server as *artifacts* over gRPC instead. That lives in a separate module and artifact, `sh.almond::ammonite-spark-connect` — the Connect client and classic `spark-sql` can't share a class path. See [CONNECT.md](CONNECT.md) for the details, and the [README](README.md#using-with-spark-connect) for how to use it.

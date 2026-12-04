@@ -30,9 +30,10 @@ The rest of this README is mostly written for Ammonite, but applies to Almond to
 6. [Using a provided Spark distribution](#using-a-provided-spark-distribution)
    1. [How `SPARK_HOME` and `SPARK_DIST_CLASSPATH` are handled](#how-spark_home-and-spark_dist_classpath-are-handled)
    2. [Loading `spark-defaults.conf`](#loading-spark-defaultsconf)
-7. [Troubleshooting](#troubleshooting)
-8. [Compatibility](#compatibility)
-9. [Contributing](#contributing)
+7. [Using with Spark Connect](#using-with-spark-connect) (experimental)
+8. [Troubleshooting](#troubleshooting)
+9. [Compatibility](#compatibility)
+10. [Contributing](#contributing)
 
 
 
@@ -232,6 +233,65 @@ Setting `SPARK_HOME` (or `SPARK_CONF_DIR`) does *not* automatically load `$SPARK
 - call `.loadConf("/path/to/spark-defaults.conf")` on the builder (optionally passing `ignore = Set("...")` to skip specific keys).
 
 `AmmoniteSparkSession.builder()` also picks up `SPARK_MASTER` as the default master (overridable via `.master(...)`) and, on YARN, `SPARK_YARN_QUEUE` as the default `spark.yarn.queue`.
+
+## Using with Spark Connect
+
+> [!WARNING]
+> Spark Connect support is new and experimental. Its behavior may change in future
+> releases, and some features may not work as expected yet. Please
+> [report](https://github.com/almond-sh/almond-spark/issues) any issue you run into.
+
+With [Spark Connect](https://spark.apache.org/docs/latest/spark-connect-overview.html), the
+Ammonite process is no longer the Spark driver: it runs a thin gRPC client that talks to a server
+hosting the driver. Use `sh.almond::ammonite-spark-connect` rather than `sh.almond::ammonite-spark`
+for that, in a session that has *no* classic `spark-sql` in it - the Connect client and classic
+Spark can't share a class path, as both define `org.apache.spark.sql.SparkSession`.
+
+Assuming a Connect server is listening on `sc://localhost:15002`,
+```scala
+@ import $ivy.`org.apache.spark::spark-connect-client-jvm:3.5.8`
+@ import $ivy.`sh.almond::ammonite-spark-connect:0.14.0-RC8`
+
+@ import org.apache.spark.sql._
+
+@ val spark = {
+    AmmoniteSparkConnectSession.builder()
+      .remote("sc://localhost:15002")
+      .getOrCreate()
+  }
+
+@ val n = spark.range(100).count()
+```
+
+The endpoint defaults to the `SPARK_REMOTE` environment variable if `.remote(…)` isn't called.
+`.config("key", "value")`, `.appName(…)` and `.master(…)` are accepted like on
+`AmmoniteSparkSession.builder()`, although the last two are no-ops - where the application runs is
+a server side concern under Connect.
+
+What the builder does on top of `SparkSession.builder()` of the Connect client:
+
+- it registers a class finder, so that the classes compiled at the Ammonite prompt are uploaded to
+  the server as artifacts. Unlike the `AmmoniteClassFinder` of `spark-connect-client-jvm`, it only
+  ever sends a given class once - the client asks its class finders for classes on *every* action,
+  and uploads whatever it gets back;
+
+- it uploads the JARs loaded in the session to the server, both the ones already there when the
+  session is created and the ones added later on with ``import $ivy.`…` ``, so that a dependency
+  loaded mid-session can be used inside a UDF. The JARs of `spark-connect-client-jvm` itself are
+  left out, the server has a Spark of its own. `.sendJars(false)`, `.ignoreJars(…)` and
+  `.keepJars(…)` control that;
+
+- it stops the session when Ammonite exits.
+
+Note that the RDD API is not available under Connect: there is no `SparkContext`, so
+`sc.parallelize`, accumulators and broadcast variables have no equivalent. Use the `Dataset` /
+`DataFrame` API and UDFs instead.
+
+As with classic Spark, start Ammonite with `--class-based`. Case classes defined at the prompt can
+then be used as `Dataset` elements as is: the Connect client recognizes the classes Ammonite
+generates for each command, and finds the instance enclosing them by itself. Case classes defined
+in a predef or a script aren't recognized that way, and still need the
+`OuterScopes.addOuterScope(this)` call described [below](#getting-orgapachesparksqlanalysisexception-when-calling-tods).
 
 ## Troubleshooting
 

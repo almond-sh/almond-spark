@@ -48,7 +48,8 @@ object SparkHome {
     // Drop Spark's own REPL jar and use our stubs in its place.
     for (jar <- os.list(sparkDir / "jars") if jar.last.startsWith("spark-repl_"))
       os.remove(jar)
-    for (jar <- extraJars)
+    val presentJars = os.list(sparkDir / "jars").map(_.last).toSet
+    for (jar <- extraJars if !presentJars.contains(jar.last))
       os.copy.into(jar, sparkDir / "jars")
 
     sparkDir
