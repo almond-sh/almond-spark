@@ -259,6 +259,41 @@ object AmmoniteSparkSessionBuilder {
     }
     else
       uri
+
+  private def jarKey(entry: String): String = {
+    val uriOpt =
+      try {
+        val uri = new URI(entry)
+        if (uri.getScheme == null) Some(Paths.get(entry).toAbsolutePath.toUri)
+        else Some(uri)
+      }
+      catch {
+        case _: Exception => None
+      }
+    uriOpt
+      .flatMap { uri =>
+        try Some(normalize(uri).toASCIIString)
+        catch {
+          case _: Exception => None
+        }
+      }
+      .getOrElse(entry)
+  }
+
+  /** Merges JARs passed by users via `spark.jars` with those computed by ammonite-spark
+    *
+    * User-provided entries come first, as is. Computed JARs that point at a file already listed by
+    * users are left out.
+    */
+  private[ammonitesparkinternals] def mergeJars(
+    userJars: String,
+    computedJars: Seq[URI]
+  ): Seq[String] = {
+    val userJars0 = userJars.split(',').toSeq.map(_.trim).filter(_.nonEmpty).distinct
+    val seen      = scala.collection.mutable.HashSet[String]() ++ userJars0.map(jarKey)
+    val computed  = computedJars.map(_.toASCIIString).filter(s => seen.add(jarKey(s)))
+    userJars0 ++ computed
+  }
 }
 
 class AmmoniteSparkSessionBuilder(implicit
@@ -528,8 +563,15 @@ class AmmoniteSparkSessionBuilder(implicit
       keepJars0.foldLeft(nonSparkJars0)(_.filter(_))
     }
 
-    if (sendSparkJars0)
-      config("spark.jars", toBeSent(jars).map(_.toASCIIString).mkString(","))
+    if (sendSparkJars0) {
+      // Don't discard JARs that users passed themselves via spark.jars, append ours to them
+      // (see https://github.com/almond-sh/almond-spark/issues/149)
+      val userJars = options0.get("spark.jars")
+        .orElse(sys.props.get("spark.jars"))
+        .getOrElse("")
+      val allJars = AmmoniteSparkSessionBuilder.mergeJars(userJars, toBeSent(jars))
+      config("spark.jars", allJars.mkString(","))
+    }
 
     if (interpApi != null)
       interpApi._compilerManager.outputDir match {
