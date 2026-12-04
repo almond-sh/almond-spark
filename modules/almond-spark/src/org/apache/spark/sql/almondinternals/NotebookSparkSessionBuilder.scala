@@ -75,7 +75,15 @@ class NotebookSparkSessionBuilder(implicit
     this
   }
 
-  override def getOrCreate(): SparkSession = {
+  override def getOrCreate(): SparkSession =
+    if (AmmoniteSparkSessionBuilder.existingSession().nonEmpty)
+      // Spark's getOrCreate returns the existing session in that case. Don't send logs
+      // or register listeners a second time.
+      super.getOrCreate()
+    else
+      createNotebookSession()
+
+  private def createNotebookSession(): SparkSession = {
 
     lazy val defaultLogFileOpt = NotebookSparkSessionBuilder.logFile(classOf[SparkSession])
 

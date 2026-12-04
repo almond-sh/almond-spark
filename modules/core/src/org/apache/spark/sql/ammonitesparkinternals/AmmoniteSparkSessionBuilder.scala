@@ -15,6 +15,7 @@ import org.apache.spark.sql.SparkSession
 import org.apache.spark.ui.ConsoleProgressBar
 
 import scala.collection.JavaConverters._
+import scala.util.control.NonFatal
 
 object AmmoniteSparkSessionBuilder {
 
@@ -264,6 +265,12 @@ object AmmoniteSparkSessionBuilder {
           Stream.empty
       }
 
+  /** The SparkSession that SparkSession.Builder#getOrCreate would return, if any */
+  private[sql] def existingSession(): Option[SparkSession] =
+    SparkSession.getActiveSession
+      .filter(!_.sparkContext.isStopped)
+      .orElse(SparkSession.getDefaultSession.filter(!_.sparkContext.isStopped))
+
   /** Resolves symbolic links in `uri` if it points at a local file
     *
     * So that two URIs pointing at the same file have the same normalized URI.
@@ -483,7 +490,18 @@ class AmmoniteSparkSessionBuilder(implicit
     }
   }
 
-  override def getOrCreate(): SparkSession = {
+  override def getOrCreate(): SparkSession =
+    AmmoniteSparkSessionBuilder.existingSession() match {
+      case Some(_) =>
+        // Spark's getOrCreate returns the existing session in that case. Don't start
+        // another class server, or register hooks and listeners a second time.
+        printLine("Using already created SparkSession")
+        super.getOrCreate()
+      case None =>
+        createSession()
+    }
+
+  private def createSession(): SparkSession = {
 
     loadExtraDependencies()
 
@@ -597,91 +615,103 @@ class AmmoniteSparkSessionBuilder(implicit
       config("spark.jars", allJars.mkString(","))
     }
 
-    if (interpApi != null)
-      interpApi._compilerManager.outputDir match {
-        case None =>
-          if (replApi != null) {
-            val classServer = new AmmoniteClassServer(
-              host(),
-              bindAddress(),
-              // 0 lets the server pick an available port itself
-              options0.get("spark.repl.class.port").fold(0)(_.toInt),
-              replApi.sess.frames
-            )
-            classServerOpt = Some(classServer)
+    val session =
+      try {
+        if (interpApi != null)
+          interpApi._compilerManager.outputDir match {
+            case None =>
+              if (replApi != null) {
+                val classServer = new AmmoniteClassServer(
+                  host(),
+                  bindAddress(),
+                  // 0 lets the server pick an available port itself
+                  options0.get("spark.repl.class.port").fold(0)(_.toInt),
+                  replApi.sess.frames
+                )
+                classServerOpt = Some(classServer)
 
-            config("spark.repl.class.uri", classServer.uri.toString)
+                config("spark.repl.class.uri", classServer.uri.toString)
 
-            System.err.println(
-              "Warning: Ammonite output directory not specified upon launch. " +
-                "Relying on the spark.repl.class.uri property, which might have issues in tight network environments."
-            )
+                System.err.println(
+                  "Warning: Ammonite output directory not specified upon launch. " +
+                    "Relying on the spark.repl.class.uri property, which might have issues in tight network environments."
+                )
+              }
+
+            case Some(outputDir) =>
+              config("spark.repl.class.outputDir", outputDir.toAbsolutePath.toString)
           }
 
-        case Some(outputDir) =>
-          config("spark.repl.class.outputDir", outputDir.toAbsolutePath.toString)
+        if (!options0.contains("spark.ui.port"))
+          config("spark.ui.port", AmmoniteClassServer.availablePortFrom(4040).toString)
+
+        if (isYarn() && !options0.contains("spark.yarn.queue"))
+          for (queue <- sys.env.get("SPARK_YARN_QUEUE"))
+            config("spark.yarn.queue", queue)
+
+        def coreSiteFound =
+          Thread.currentThread().getContextClassLoader.getResource("core-site.xml") != null
+
+        def hiveSiteFound =
+          Thread.currentThread().getContextClassLoader.getResource("hive-site.xml") != null
+
+        if (isYarn() && !coreSiteFound) {
+
+          val hadoopConfDirOpt = sys.env.get("HADOOP_CONF_DIR")
+            .orElse(sys.env.get("YARN_CONF_DIR"))
+            .orElse(Some(new File("/etc/hadoop/conf")).filter(_.isDirectory).map(_.getAbsolutePath))
+
+          hadoopConfDirOpt match {
+            case None =>
+              printLine(
+                "Warning: core-site.xml not found in the classpath, and no hadoop conf found via HADOOP_CONF_DIR, " +
+                  "YARN_CONF_DIR, or at /etc/hadoop/conf",
+                "Warning: <code>core-site.xml</code> not found in the classpath, and no hadoop conf found via <code>HADOOP_CONF_DIR</code>, " +
+                  "<code>YARN_CONF_DIR</code>, or at <code>/etc/hadoop/conf</code>"
+              )
+            case Some(dir) =>
+              printLine(
+                s"Adding Hadoop conf dir ${AmmoniteSparkSessionBuilder.prettyDir(dir)} to classpath",
+                s"Adding Hadoop conf dir <code>${AmmoniteSparkSessionBuilder.prettyDir(dir)}</code> to classpath"
+              )
+              interpApi.load.cp(os.Path(dir))
+          }
+        }
+
+        if (hiveSupport() && !hiveSiteFound) {
+
+          val hiveConfDirOpt = sys.env.get("HIVE_CONF_DIR")
+
+          hiveConfDirOpt match {
+            case None =>
+              printLine(
+                "Warning: hive-site.xml not found in the classpath, and no Hive conf found via HIVE_CONF_DIR",
+                "Warning: <code>hive-site.xml</code> not found in the classpath, and no Hive conf found via <code>HIVE_CONF_DIR</code>"
+              )
+            case Some(dir) =>
+              printLine(
+                s"Adding Hive conf dir ${AmmoniteSparkSessionBuilder.prettyDir(dir)} to classpath",
+                s"Adding Hive conf dir <code>${AmmoniteSparkSessionBuilder.prettyDir(dir)}</code> to classpath"
+              )
+              interpApi.load.cp(os.Path(dir))
+          }
+        }
+
+        if (disableProgressBars0)
+          config("spark.ui.showConsoleProgress", false)
+
+        printLine("Creating SparkSession")
+        super.getOrCreate()
       }
-
-    if (!options0.contains("spark.ui.port"))
-      config("spark.ui.port", AmmoniteClassServer.availablePortFrom(4040).toString)
-
-    if (isYarn() && !options0.contains("spark.yarn.queue"))
-      for (queue <- sys.env.get("SPARK_YARN_QUEUE"))
-        config("spark.yarn.queue", queue)
-
-    def coreSiteFound =
-      Thread.currentThread().getContextClassLoader.getResource("core-site.xml") != null
-
-    def hiveSiteFound =
-      Thread.currentThread().getContextClassLoader.getResource("hive-site.xml") != null
-
-    if (isYarn() && !coreSiteFound) {
-
-      val hadoopConfDirOpt = sys.env.get("HADOOP_CONF_DIR")
-        .orElse(sys.env.get("YARN_CONF_DIR"))
-        .orElse(Some(new File("/etc/hadoop/conf")).filter(_.isDirectory).map(_.getAbsolutePath))
-
-      hadoopConfDirOpt match {
-        case None =>
-          printLine(
-            "Warning: core-site.xml not found in the classpath, and no hadoop conf found via HADOOP_CONF_DIR, " +
-              "YARN_CONF_DIR, or at /etc/hadoop/conf",
-            "Warning: <code>core-site.xml</code> not found in the classpath, and no hadoop conf found via <code>HADOOP_CONF_DIR</code>, " +
-              "<code>YARN_CONF_DIR</code>, or at <code>/etc/hadoop/conf</code>"
-          )
-        case Some(dir) =>
-          printLine(
-            s"Adding Hadoop conf dir ${AmmoniteSparkSessionBuilder.prettyDir(dir)} to classpath",
-            s"Adding Hadoop conf dir <code>${AmmoniteSparkSessionBuilder.prettyDir(dir)}</code> to classpath"
-          )
-          interpApi.load.cp(os.Path(dir))
+      catch {
+        case NonFatal(e) =>
+          // Don't leak the class server if anything goes wrong
+          for (s <- classServerOpt) {
+            s.stop()
+            classServerOpt = None
+          }
+          throw e
       }
-    }
-
-    if (hiveSupport() && !hiveSiteFound) {
-
-      val hiveConfDirOpt = sys.env.get("HIVE_CONF_DIR")
-
-      hiveConfDirOpt match {
-        case None =>
-          printLine(
-            "Warning: hive-site.xml not found in the classpath, and no Hive conf found via HIVE_CONF_DIR",
-            "Warning: <code>hive-site.xml</code> not found in the classpath, and no Hive conf found via <code>HIVE_CONF_DIR</code>"
-          )
-        case Some(dir) =>
-          printLine(
-            s"Adding Hive conf dir ${AmmoniteSparkSessionBuilder.prettyDir(dir)} to classpath",
-            s"Adding Hive conf dir <code>${AmmoniteSparkSessionBuilder.prettyDir(dir)}</code> to classpath"
-          )
-          interpApi.load.cp(os.Path(dir))
-      }
-    }
-
-    if (disableProgressBars0)
-      config("spark.ui.showConsoleProgress", false)
-
-    printLine("Creating SparkSession")
-    val session = super.getOrCreate()
 
     if (interpApi != null)
       interpApi.beforeExitHooks += { v =>
