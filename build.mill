@@ -379,6 +379,12 @@ trait StandaloneClusterModule extends StandaloneCluster with Cross.Module[SparkD
 
 trait AmmSparkTests extends TestModule {
   def testFramework = "utest.runner.Framework"
+  // On Windows, Mill passes the classpath of forked tests via a JAR whose manifest lists
+  // the actual class path entries by default. The Ammonite instances of the tests can't
+  // find the Scala library from that (they read the class path from java.class.path),
+  // so pass the class path entries directly. They're far from the command line length
+  // limit of Windows.
+  def testUseArgsFile = Task(false)
   def forkArgs = Task {
     super.forkArgs() ++
       Seq("-Xmx3g") ++

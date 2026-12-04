@@ -119,8 +119,11 @@ object StandaloneCluster {
       case Some(javaHome) => (os.Path(javaHome) / "bin" / "java").toString
       case None           => "java"
     }
-    val classPath =
-      Seq(home / "conf", home / "jars" / "*").mkString(java.io.File.pathSeparator)
+    // "*" isn't a valid path segment on Windows, so we can't use os.Path for "jars/*"
+    val classPath = Seq(
+      (home / "conf").toString,
+      (home / "jars").toString + java.io.File.separator + "*"
+    ).mkString(java.io.File.pathSeparator)
     // What bin/load-spark-env.{sh,cmd} sets when the sbin/ scripts run. Spark's launcher
     // library, that the worker relies on to launch executors, needs it.
     val scalaBinaryVersion = os.list(home / "jars")
