@@ -13,7 +13,7 @@ object SparkHome {
     "https://github.com/scala-cli/lightweight-spark-distrib/releases/download/v0.1.0/" +
       s"spark-$sparkVersion-bin-hadoop$hadoopVersion.tgz.tgz"
 
-  private def download(url: String): os.Path = {
+  private[ammsparkbuild] def download(url: String): os.Path = {
     val cache    = coursier.cache.FileCache()
     val artifact = coursier.util.Artifact(url)
     cache.file(artifact).run.unsafeRun(true)(using cache.ec) match {
@@ -42,8 +42,13 @@ object SparkHome {
       .getOrElse(sys.error(s"No spark-$sparkVersion-* directory found after extracting $archive"))
 
     // The lightweight distrib only ships a script that downloads the actual jars.
-    os.proc(sparkDir / "fetch-jars.sh")
-      .call(cwd = sparkDir, stdin = os.Inherit, stdout = os.Inherit)
+    // That's a bash script, that we can't run on Windows, where we download the
+    // jars ourselves instead.
+    if (scala.util.Properties.isWin)
+      fetchJars(sparkDir)
+    else
+      os.proc(sparkDir / "fetch-jars.sh")
+        .call(cwd = sparkDir, stdin = os.Inherit, stdout = os.Inherit)
 
     // Drop Spark's own REPL jar and use our stubs in its place.
     for (jar <- os.list(sparkDir / "jars") if jar.last.startsWith("spark-repl_"))
@@ -53,6 +58,35 @@ object SparkHome {
       os.copy.into(jar, sparkDir / "jars")
 
     sparkDir
+  }
+
+  // Does what the fetch-jars.sh script of the lightweight distribs does, except for
+  // the generation of the YARN shuffle service JAR, that isn't needed by our tests:
+  // download the JARs listed in fetch-jars/jar-urls, and put them where that file says.
+  private def fetchJars(sparkDir: os.Path): Unit = {
+    // Each line looks like https://…/scala-library-2.12.8.jar->jars/scala-library-2.12.8.jar
+    val entries = os.read.lines(sparkDir / "fetch-jars" / "jar-urls")
+      .map(_.trim)
+      .filter(_.nonEmpty)
+      .map { line =>
+        line.split("->", 2) match {
+          case Array(url, dest) => (url.trim, os.SubPath(dest.trim))
+          case _                => sys.error(s"Malformed line in fetch-jars/jar-urls: $line")
+        }
+      }
+    val cache = coursier.cache.FileCache()
+    val tasks = entries.map {
+      case (url, dest) =>
+        cache.file(coursier.util.Artifact(url)).run.map(res => (url, dest, res))
+    }
+    val results = coursier.util.Task.gather.gather(tasks).unsafeRun(true)(using cache.ec)
+    for ((url, dest, res) <- results)
+      res match {
+        case Left(err) => throw new Exception(s"Error downloading $url: ${err.describe}", err)
+        case Right(file) =>
+          os.copy(os.Path(file), sparkDir / dest, replaceExisting = true, createFolders = true)
+      }
+    System.err.println(s"Fetched ${results.length} JARs under $sparkDir")
   }
 
   def scalaVersionFromSparkDistribVersion(

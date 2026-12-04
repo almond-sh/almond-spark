@@ -400,9 +400,15 @@ trait StandaloneClusterModule extends StandaloneCluster with Cross.Module[SparkD
   def sparkHome = sparkDistribution.sparkHome
   def extraEnv = Task {
     val javaHome0 = javaHome().path
+    // On Windows, that variable is usually named "Path" (names are case-insensitive there).
+    // Keep the name we find, so that we don't end up with both "Path" and "PATH".
+    import scala.jdk.CollectionConverters.*
+    val (pathName, path) = System.getenv().asScala
+      .find(_._1.equalsIgnoreCase("PATH"))
+      .getOrElse(("PATH", ""))
     Map(
       "JAVA_HOME" -> javaHome0.toString,
-      "PATH" -> s"${javaHome0 / "bin"}${java.io.File.pathSeparator}${sys.env.getOrElse("PATH", "")}"
+      pathName    -> s"${javaHome0 / "bin"}${java.io.File.pathSeparator}$path"
     )
   }
 
@@ -419,6 +425,12 @@ trait StandaloneClusterModule extends StandaloneCluster with Cross.Module[SparkD
 
 trait AmmSparkTests extends TestModule with AmmoniteSnapshots {
   def testFramework = "utest.runner.Framework"
+  // On Windows, Mill passes the classpath of forked tests via a JAR whose manifest lists
+  // the actual class path entries by default. The Ammonite instances of the tests can't
+  // find the Scala library from that (they read the class path from java.class.path),
+  // so pass the class path entries directly. They're far from the command line length
+  // limit of Windows.
+  def testUseArgsFile = Task(false)
   def forkArgs = Task {
     super.forkArgs() ++
       Seq("-Xmx3g") ++
