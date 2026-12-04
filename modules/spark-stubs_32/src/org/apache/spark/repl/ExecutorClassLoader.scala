@@ -38,7 +38,7 @@ import org.apache.xbean.asm9.Opcodes._
 import org.apache.spark.{SparkConf, SparkEnv}
 import org.apache.spark.deploy.SparkHadoopUtil
 import org.apache.spark.internal.Logging
-import org.apache.spark.util.{ParentClassLoader, Utils}
+import org.apache.spark.util.ParentClassLoader
 
 /** A ClassLoader that reads classes from a Hadoop FileSystem or Spark RPC endpoint, used to load
   * classes defined by the interpreter when the REPL is used. Allows the user to specify if user
@@ -117,13 +117,10 @@ class ExecutorClassLoader(
   }
 
   private def getClassFileInputStreamFromHttpServer(pathInDirectory: String): InputStream = {
-    val url = if (SparkEnv.get.securityManager.isAuthenticationEnabled()) {
-      val uri = new URI(classUri.stripSuffix("/") + "/" + urlEncode(pathInDirectory))
-      // val newuri = Utils.constructURIForAuthentication(uri, SparkEnv.get.securityManager)
-      uri.toURL
-    }
-    else
-      new URL(classUri.stripSuffix("/") + "/" + urlEncode(pathInDirectory))
+    // Utils.constructURIForAuthentication, used by former versions of this class
+    // to pass credentials when authentication is enabled, was removed in Spark 3.0.
+    // The Ammonite class server doesn't check credentials anyway.
+    val url = new URL(classUri.stripSuffix("/") + "/" + urlEncode(pathInDirectory))
     val connection: HttpURLConnection = url.openConnection().asInstanceOf[HttpURLConnection]
     // Set the connection timeouts (for testing purposes)
     if (httpUrlConnectionTimeoutMillis != -1) {
@@ -237,7 +234,7 @@ class ExecutorClassLoader(
 }
 
 class ConstructorCleaner(className: String, cv: ClassVisitor)
-    extends ClassVisitor(ASM6, cv) {
+    extends ClassVisitor(ASM9, cv) {
   override def visitMethod(
     access: Int,
     name: String,
@@ -253,7 +250,6 @@ class ConstructorCleaner(className: String, cv: ClassVisitor)
       mv.visitCode()
       mv.visitVarInsn(ALOAD, 0) // load this
       mv.visitMethodInsn(INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false)
-      mv.visitVarInsn(ALOAD, 0) // load this
       // val classType = className.replace('.', '/')
       // mv.visitFieldInsn(PUTSTATIC, classType, "MODULE$", "L" + classType + ";")
       mv.visitInsn(RETURN)
