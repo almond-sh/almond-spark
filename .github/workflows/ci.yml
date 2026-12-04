@@ -16,7 +16,7 @@ jobs:
   # On pull requests, only the values whose tests are affected by the PR are listed,
   # thanks to Mill selective execution: we run 'selective.prepare' on the base
   # branch, then 'selective.resolve' on the PR (merge) commit. Mill doesn't know
-  # about the CI files and the YARN Docker script, so all tests are run when those change.
+  # about the CI files and the YARN cluster scripts, so all tests are run when those change.
   list-tests:
     runs-on: ubuntu-latest
     outputs:
@@ -44,7 +44,7 @@ jobs:
           CHANGED="$(git diff --name-only HEAD^1 HEAD)"
           echo "Files changed by this pull request:"
           echo "$CHANGED"
-          if echo "$CHANGED" | grep -qE '^(\.github/|mill-in-docker-with-yarn-cluster\.sh$)'; then
+          if echo "$CHANGED" | grep -qE '^(\.github/|mill-in-docker-with-yarn-cluster\.sh$|start-yarn-cluster\.sh$)'; then
             echo "CI files changed, running all tests"
             SELECTIVE=false
           elif ! { git checkout -q HEAD^1 && ./mill selective.prepare "$SELECTOR"; }; then
@@ -140,6 +140,67 @@ jobs:
           --prefetch "$SPARK_VERSION" \
           --scala-version "$SCALA_VERSION" \
           "yarn-tests.$CROSS.testForked"
+
+  # A single standalone cluster test run on Windows, rather than one per cross value. On
+  # Windows, the build starts the Spark master and worker itself rather than via Spark's
+  # sbin/ scripts, that are bash scripts (see mill-build/src/ammsparkbuild/StandaloneCluster.scala).
+  standalone-tests-windows:
+    needs: list-tests
+    if: contains(fromJson(needs.list-tests.outputs.standalone-tests), '3.5.8-3-8')
+    name: standalone-tests (windows, 3.5.8-3-8)
+    runs-on: windows-latest
+    steps:
+    # Keep LF line endings: the REPL sessions of the tests are multi-line string literals
+    - run: git config --global core.autocrlf false
+    - uses: actions/checkout@v7
+    - uses: coursier/cache-action@v9
+      with:
+        disableFallback: true
+    - run: ./mill.bat -i "standalone-tests.3_5_8__3__8.testForked"
+    - name: Print Spark master and worker logs
+      if: failure()
+      run: |
+        Get-ChildItem out/standalone-cluster -Recurse -File -Include *.out,stdout,stderr -ErrorAction SilentlyContinue |
+          ForEach-Object { "----- $($_.FullName) -----"; Get-Content $_.FullName }
+
+  # A single YARN test run on Windows. GitHub-hosted Windows runners can't run Linux
+  # containers, so the YARN cluster runs in WSL 1 instead (without Docker), while the
+  # tests (so the Spark driver) run natively on Windows - like a Windows client of a
+  # Linux YARN cluster. WSL 1 shares the network stack of Windows, so that the cluster
+  # and the driver can reach each other on localhost.
+  yarn-tests-windows:
+    needs: list-tests
+    if: contains(fromJson(needs.list-tests.outputs.yarn-tests), '3.5.8-2.13.11-8')
+    name: yarn-tests (windows, 3.5.8-2.13.11-8)
+    runs-on: windows-latest
+    steps:
+    # Keep LF line endings: the REPL sessions of the tests are multi-line string literals,
+    # and start-yarn-cluster.sh runs in WSL
+    - run: git config --global core.autocrlf false
+    - uses: actions/checkout@v7
+    - uses: coursier/cache-action@v9
+      with:
+        disableFallback: true
+    - uses: Vampire/setup-wsl@v7
+      with:
+        distribution: Ubuntu-24.04
+        wsl-version: 1
+        additional-packages: curl
+    - name: Start YARN cluster in WSL
+      shell: wsl-bash {0}
+      run: |
+        cd "$(wslpath '${{ github.workspace }}')"
+        bash ./start-yarn-cluster.sh \
+          --client-conf "$PWD/target/hadoop-conf" \
+          --input modules/test-definitions/resources/input.txt
+    - run: ./mill.bat -i "yarn-tests.3_5_8__2_13_11__8.testForked"
+      env:
+        HADOOP_CONF_DIR: ${{ github.workspace }}\target\hadoop-conf
+        INPUT_TXT_URL: hdfs:///user/test/input.txt
+    - name: Print YARN cluster logs
+      if: failure()
+      shell: wsl-bash {0}
+      run: bash "$(wslpath '${{ github.workspace }}')/start-yarn-cluster.sh" --dump-logs
 
   local-distrib-tests:
     needs: list-tests

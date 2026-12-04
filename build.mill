@@ -354,9 +354,15 @@ trait StandaloneClusterModule extends StandaloneCluster with Cross.Module[SparkD
   def sparkHome = sparkDistribution.sparkHome
   def extraEnv = Task {
     val javaHome0 = javaHome().path
+    // On Windows, that variable is usually named "Path" (names are case-insensitive there).
+    // Keep the name we find, so that we don't end up with both "Path" and "PATH".
+    import scala.jdk.CollectionConverters.*
+    val (pathName, path) = System.getenv().asScala
+      .find(_._1.equalsIgnoreCase("PATH"))
+      .getOrElse(("PATH", ""))
     Map(
       "JAVA_HOME" -> javaHome0.toString,
-      "PATH" -> s"${javaHome0 / "bin"}${java.io.File.pathSeparator}${sys.env.getOrElse("PATH", "")}"
+      pathName    -> s"${javaHome0 / "bin"}${java.io.File.pathSeparator}$path"
     )
   }
 

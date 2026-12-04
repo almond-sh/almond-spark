@@ -20,6 +20,25 @@ $ ./mill-in-docker-with-yarn-cluster.sh yarn-spark-distrib-tests.testForked
 ```
 Note that Mill is run inside a docker container in the last two cases. These commands start a dockerized single-node YARN cluster, and shut it down upon exit.
 
+### Without Docker, and on Windows
+
+`start-yarn-cluster.sh` starts a single-node HDFS and YARN cluster on the local Linux
+machine, without Docker nor root privileges, listening on `localhost`. Run the YARN tests
+against it with
+```
+$ ./start-yarn-cluster.sh --client-conf "$PWD/target/hadoop-conf" --input modules/test-definitions/resources/input.txt
+$ HADOOP_CONF_DIR="$PWD/target/hadoop-conf" INPUT_TXT_URL=hdfs:///user/test/input.txt ./mill -i 'yarn-tests.3_5_8__2_13_11__8.testForked'
+$ ./start-yarn-cluster.sh --stop
+```
+
+The CI runs one YARN test this way on Windows: the cluster runs in WSL 1 (GitHub-hosted
+Windows runners can't run Linux containers), and the tests run natively on Windows. As
+WSL 1 shares the network stack of Windows, both sides reach each other on `localhost`.
+
+The CI also runs one standalone cluster test on Windows. As Spark's `sbin/` scripts are
+bash scripts, the build starts the master and the worker itself on Windows, running
+directly what `bin/spark-class` would run.
+
 ## Spark logs
 
 By default, the tests only write the Spark logs to a `spark.log` file. To also
