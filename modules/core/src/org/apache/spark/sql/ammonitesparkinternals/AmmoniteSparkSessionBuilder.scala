@@ -245,7 +245,14 @@ object AmmoniteSparkSessionBuilder {
     sc.progressBar.nonEmpty || trySetProgressBars(sc, Some(new ConsoleProgressBar(sc)))
 
   def disableProgressBars(sc: SparkContext): Boolean =
-    sc.progressBar.isEmpty || trySetProgressBars(sc, None)
+    sc.progressBar.isEmpty || {
+      val former = sc.progressBar
+      val done   = trySetProgressBars(sc, None)
+      // Stop the timer of the former progress bar, which keeps printing things otherwise
+      if (done)
+        former.foreach(_.stop())
+      done
+    }
 
   def userAddedClassPath(cl: ClassLoader): Stream[Seq[URL]] =
     if (cl == null) Stream.empty
@@ -386,16 +393,21 @@ class AmmoniteSparkSessionBuilder(implicit
     this
   }
 
+  // At most one of these is true. The last call to progressBars or disableProgressBars wins.
   private var forceProgressBars0   = false
   private var disableProgressBars0 = false
 
   def progressBars(force: Boolean = true): this.type = {
     forceProgressBars0 = force
+    if (force)
+      disableProgressBars0 = false
     this
   }
 
   def disableProgressBars(disable: Boolean = true): this.type = {
     disableProgressBars0 = disable
+    if (disable)
+      forceProgressBars0 = false
     this
   }
 
