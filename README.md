@@ -24,6 +24,7 @@ The rest of this README is mostly written for Ammonite, but applies to Almond to
 2. [`AmmoniteSparkSession` vs `SparkSession`](#ammonitesparksession-vs-sparksession)
    1. [Syncing dependencies](#syncing-dependencies)
 3. [Using from Almond](#using-from-almond)
+   1. [Displaying DataFrames as HTML tables](#displaying-dataframes-as-html-tables)
 4. [Using with standalone cluster](#using-with-standalone-cluster)
 5. [Using with YARN cluster](#using-with-yarn-cluster)
 6. [Troubleshooting](#troubleshooting)
@@ -119,6 +120,22 @@ val spark = NotebookSparkSession.builder()
 
 The builder returned by `NotebookSparkSession.builder()` extends the one of `AmmoniteSparkSession.builder()`, and also displays Spark progress bars and links to the Spark UI in the notebook. Everything else in this README (cluster managers, troubleshooting, …) applies to it too.
 Pick the almond-spark version matching your Almond version (see the [compatibility table](#compatibility)), and see the [Almond documentation](https://almond.sh/docs/usage-spark) for more details.
+
+### Displaying DataFrames as HTML tables
+
+almond-spark (since `0.14.0-RC6`) can display a `DataFrame` as an HTML table in the notebook, rather than as the plain text output of `df.show()`. Import `almond.spark.syntax._`, then call `.render()` on the `DataFrame`:
+```scala
+import almond.spark.syntax._
+
+val df = spark.range(100).toDF("n")
+
+df.render()           // HTML table of the first 10 rows
+df.render(limit = 20) // HTML table of the first 20 rows
+```
+`render` returns an `almond.display.Html`, which is displayed as the cell output when it is the last expression of a cell. To display it from elsewhere in a cell, call `.display()` on it. For a typed `Dataset[T]`, call `.toDF` first (`ds.toDF.render()`).
+Only the first rows are fetched (via `Dataset#take`), and cell values are HTML-escaped.
+
+The `%%sql` / `%%sparksql` cell magics of `almond-toree-spark` display their results in the same way.
 
 ## Using with standalone cluster
 
