@@ -157,6 +157,8 @@ jobs:
       with:
         disableFallback: true
     - run: ./mill.bat -i "standalone-tests.3_5_8__3__8.testForked"
+      # Fail rather than hang for hours if something gets stuck on Windows
+      timeout-minutes: 45
     - name: Print Spark master and worker logs
       if: failure()
       run: |
@@ -194,6 +196,7 @@ jobs:
           --client-conf "$PWD/target/hadoop-conf" \
           --input modules/test-definitions/resources/input.txt
     - run: ./mill.bat -i "yarn-tests.3_5_8__2_13_11__8.testForked"
+      timeout-minutes: 45
       env:
         HADOOP_CONF_DIR: ${{ github.workspace }}\target\hadoop-conf
         INPUT_TXT_URL: hdfs:///user/test/input.txt

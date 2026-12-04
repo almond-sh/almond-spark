@@ -192,10 +192,14 @@ if [ ! -d "$DATA_DIR/name" ]; then
   fi
 fi
 
-"$HADOOP_HOME/bin/hdfs" --daemon start namenode
-"$HADOOP_HOME/bin/hdfs" --daemon start datanode
-"$HADOOP_HOME/bin/yarn" --daemon start resourcemanager
-"$HADOOP_HOME/bin/yarn" --daemon start nodemanager
+# Start the daemons in their own session (setsid), so that they don't get the SIGHUP
+# sent when the session of this script ends. The Hadoop daemons handle SIGHUP by
+# shutting down (despite the nohup of the Hadoop scripts), which kills the cluster
+# as soon as the WSL step that started it is done on the CI.
+setsid "$HADOOP_HOME/bin/hdfs" --daemon start namenode < /dev/null
+setsid "$HADOOP_HOME/bin/hdfs" --daemon start datanode < /dev/null
+setsid "$HADOOP_HOME/bin/yarn" --daemon start resourcemanager < /dev/null
+setsid "$HADOOP_HOME/bin/yarn" --daemon start nodemanager < /dev/null
 
 retry() {
   local what="$1"
