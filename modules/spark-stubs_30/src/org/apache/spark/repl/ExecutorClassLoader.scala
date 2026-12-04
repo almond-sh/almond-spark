@@ -118,12 +118,12 @@ class ExecutorClassLoader(
 
   private def getClassFileInputStreamFromHttpServer(pathInDirectory: String): InputStream = {
     val url = if (SparkEnv.get.securityManager.isAuthenticationEnabled()) {
-      val uri = new URI(classUri + "/" + urlEncode(pathInDirectory))
+      val uri = new URI(classUri.stripSuffix("/") + "/" + urlEncode(pathInDirectory))
       // val newuri = Utils.constructURIForAuthentication(uri, SparkEnv.get.securityManager)
       uri.toURL
     }
     else
-      new URL(classUri + "/" + urlEncode(pathInDirectory))
+      new URL(classUri.stripSuffix("/") + "/" + urlEncode(pathInDirectory))
     val connection: HttpURLConnection = url.openConnection().asInstanceOf[HttpURLConnection]
     // Set the connection timeouts (for testing purposes)
     if (httpUrlConnectionTimeoutMillis != -1) {
@@ -133,13 +133,23 @@ class ExecutorClassLoader(
     connection.connect()
     try
       if (connection.getResponseCode != 200) {
-        // Close the error stream so that the connection is eligible for re-use
-        try
-          connection.getErrorStream.close()
-        catch {
-          case ioe: IOException =>
-            logError("Exception while closing error stream", ioe)
-        }
+        // Read and close the error stream (if any) so that the connection is eligible for re-use
+        val errorStream = connection.getErrorStream
+        if (errorStream != null)
+          try {
+            val buf = new Array[Byte](4096)
+            while (errorStream.read(buf) >= 0) {}
+          }
+          catch {
+            case ioe: IOException =>
+              logDebug("Exception while reading error stream", ioe)
+          }
+          finally
+            try errorStream.close()
+            catch {
+              case ioe: IOException =>
+                logError("Exception while closing error stream", ioe)
+            }
         throw new ClassNotFoundException(s"Class file not found at URL $url")
       }
       else
