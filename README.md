@@ -27,9 +27,12 @@ The rest of this README is mostly written for Ammonite, but applies to Almond to
    1. [Displaying DataFrames as HTML tables](#displaying-dataframes-as-html-tables)
 4. [Using with standalone cluster](#using-with-standalone-cluster)
 5. [Using with YARN cluster](#using-with-yarn-cluster)
-6. [Troubleshooting](#troubleshooting)
-7. [Compatibility](#compatibility)
-8. [Contributing](#contributing)
+6. [Using a provided Spark distribution](#using-a-provided-spark-distribution)
+   1. [How `SPARK_HOME` and `SPARK_DIST_CLASSPATH` are handled](#how-spark_home-and-spark_dist_classpath-are-handled)
+   2. [Loading `spark-defaults.conf`](#loading-spark-defaultsconf)
+7. [Troubleshooting](#troubleshooting)
+8. [Compatibility](#compatibility)
+9. [Contributing](#contributing)
 
 
 
@@ -76,7 +79,7 @@ The builder returned by `AmmoniteSparkSession.builder()` extends the one of `Spa
 
 See below for how to use it with [standalone clusters](#using-with-standalone-cluster), and how to use it with [YARN clusters](#using-with-yarn-cluster).
 
-Note that *ammonite-spark* does *not* rely on a Spark distribution. The driver and executors classpaths are handled from the Ammonite session only, via ``import $ivy.`…` `` statements. See [INTERNALS](INTERNALS.md) for more details.
+By default, *ammonite-spark* does *not* require a Spark distribution: the driver and executor classpaths are managed from the Ammonite session via ``import $ivy.`…` `` statements. If you already have a Spark distribution installed, you can also use it via `SPARK_HOME` — see [Using a provided Spark distribution](#using-a-provided-spark-distribution). See [INTERNALS](INTERNALS.md) for more details.
 
 You can then run Spark calculations, like
 ```scala
@@ -168,6 +171,67 @@ Set the master to `"yarn"` when building the session, e.g.
 Ensure the configuration directory of the cluster is set in `HADOOP_CONF_DIR` or `YARN_CONF_DIR` in the environment, or is available at `/etc/hadoop/conf`. This directory should contain files like `core-site.xml`, `hdfs-site.xml`, … Ensure also that the machine you run Ammonite on can indeed act as the driver (it should have access to and be accessible from the YARN nodes, etc.).
 
 Before raising issues, ensure you are aware of all that needs to be set up to get a working spark-shell from a Spark distribution, and that all of them are passed in one way or another to the SparkSession created from Ammonite.
+
+## Using a provided Spark distribution
+
+When a Spark distribution is already installed on the machine (for instance on a cluster edge node, EMR, Dataproc, a container image, or with a custom/vendored Spark build), you can use it instead of downloading Spark via ``import $ivy.`org.apache.spark::spark-sql:…` ``.
+
+1. Set the `SPARK_HOME` environment variable to the root of the Spark distribution (the directory containing `jars/`) before starting Ammonite (or in the Almond kernel's environment, e.g. `"env"` in `kernel.json`):
+   ```
+   $ export SPARK_HOME=/path/to/spark-3.5.8-bin-hadoop3
+   ```
+2. Start Ammonite (or use an Almond kernel) with the same Scala binary version (`2.12` or `2.13`) as the Spark distribution, and with `--tmp-output-directory` as in [Quick start](#quick-start).
+3. Load the JARs from `$SPARK_HOME/jars` onto the driver classpath instead of importing `spark-sql` via `$ivy`, excluding the Scala JARs and `spark-repl_*.jar`:
+   ```scala
+   @ interp.load.cp(
+       os.list(os.Path(sys.env("SPARK_HOME"), os.pwd) / "jars").filter { p =>
+         val name = p.last
+         name.endsWith(".jar") &&
+         !name.startsWith("scala-library-") &&
+         !name.startsWith("scala-reflect-") &&
+         !name.startsWith("scala-compiler-") &&
+         !name.startsWith("spark-repl_")
+       }
+     )
+   @ import $ivy.`sh.almond::ammonite-spark:0.14.0-RC8`
+   ```
+   (From an Almond notebook, load `sh.almond::almond-spark:0.14.0-RC8` and use `NotebookSparkSession.builder()` instead.)
+
+   Then create the `SparkSession` as usual:
+   ```scala
+   @ import org.apache.spark.sql._
+
+   @ val spark = {
+       AmmoniteSparkSession.builder()
+         .master("local[*]") // or "spark://…", "yarn", …
+         .getOrCreate()
+     }
+   ```
+
+Why those JARs are excluded when loading `$SPARK_HOME/jars`:
+- `scala-library-*`, `scala-reflect-*`, and `scala-compiler-*`: Ammonite and Almond already have their own Scala JARs on the classpath; loading a second copy from the distribution can cause version conflicts and serialization errors.
+- `spark-repl_*`: Spark's own REPL JAR provides `org.apache.spark.repl.ExecutorClassLoader`. Omitting it lets *almond-spark* load its own `spark-stubs` JAR when needed and avoids conflicts with Ammonite's REPL. (Starting Ammonite with `--tmp-output-directory` lets Spark serve compiled REPL classes over its own RPC server via `spark.repl.class.outputDir` rather than over HTTP, so executors work cleanly even when `spark-repl_*.jar` remains in the cluster's Spark distribution.)
+
+Setting `SPARK_HOME` does *not* add `$SPARK_HOME/jars` to the driver classpath automatically. To avoid running `interp.load.cp` in every session, you can put it in an Ammonite/Almond predef script or add the filtered JARs to the launch classpath.
+
+### How `SPARK_HOME` and `SPARK_DIST_CLASSPATH` are handled
+
+When `SPARK_HOME` is set (and non-empty), `AmmoniteSparkSession.builder()` changes how it computes the Spark and executor classpaths:
+
+- **Spark JARs**: instead of resolving the loaded Spark modules and their transitive dependencies via Coursier, it collects the JARs from `$SPARK_HOME/jars` (replacing its `scala-library-*`, `scala-reflect-*`, and `scala-compiler-*` JARs with the ones already on the Ammonite/Almond classpath).
+- **Skipping already-present modules**: if the distribution already provides `spark-yarn`, `spark-hive`, or `hadoop-yarn-server-web-proxy` on the driver classpath, *almond-spark* will not download them via Ivy.
+- **`spark.yarn.jars`**: when master is `yarn`, `spark.yarn.jars` is set to the Spark JARs above, unless you already set `spark.yarn.jars` yourself (e.g. to JARs on HDFS or local paths on the YARN nodes) or disable it with `.sendSparkYarnJars(false)`.
+- **`spark.jars`**: all JARs from `$SPARK_HOME/jars` and the session's Scala JARs are excluded from `spark.jars`, so only Ammonite/Almond runtime JARs and extra user dependencies (loaded via `import $ivy` or `interp.load.cp`) are shipped to executors. You can further customize this with `.ignoreJars(...)`, `.keepJars(...)`, or `.sendSparkJars(false)`.
+- **`SPARK_DIST_CLASSPATH`**: if you use a Hadoop-free Spark distribution where Hadoop JARs live outside `$SPARK_HOME/jars` and are listed in `SPARK_DIST_CLASSPATH` (including wildcard entries such as `/path/to/hadoop/*`), *almond-spark* expands `SPARK_DIST_CLASSPATH` when `SPARK_HOME` is set and excludes those JARs from `spark.jars` as well so they are not re-uploaded to executors. If those JARs are also needed on the driver, load them onto the driver classpath alongside `$SPARK_HOME/jars`.
+
+### Loading `spark-defaults.conf`
+
+Setting `SPARK_HOME` (or `SPARK_CONF_DIR`) does *not* automatically load `$SPARK_HOME/conf/spark-defaults.conf`. To load a `spark-defaults.conf` file, either:
+
+- set `SPARK_CONF_DEFAULTS` in the environment to the path of the file (or `SPARK_CONF_DEFAULTS_<major><minor>`, e.g. `SPARK_CONF_DEFAULTS_35` for Spark 3.5.x — if both are set, the version-specific file is loaded second and overrides shared keys); or
+- call `.loadConf("/path/to/spark-defaults.conf")` on the builder (optionally passing `ignore = Set("...")` to skip specific keys).
+
+`AmmoniteSparkSession.builder()` also picks up `SPARK_MASTER` as the default master (overridable via `.master(...)`) and, on YARN, `SPARK_YARN_QUEUE` as the default `spark.yarn.queue`.
 
 ## Troubleshooting
 
