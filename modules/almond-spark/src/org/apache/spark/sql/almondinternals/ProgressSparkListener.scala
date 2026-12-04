@@ -9,12 +9,11 @@ import java.util.concurrent.{
   TimeUnit
 }
 
-import almond.interpreter.api.{CommHandler, CommTarget, OutputHandler}
+import almond.interpreter.api.{CommHandler, OutputHandler}
 import org.apache.spark.scheduler._
 import org.apache.spark.sql.SparkSession
 
 import scala.collection.JavaConverters._
-import scala.util.Try
 import scala.util.control.NonFatal
 
 final class ProgressSparkListener(
@@ -27,83 +26,97 @@ final class ProgressSparkListener(
   commHandler: CommHandler
 ) extends SparkListener {
 
-  private val elems = new ConcurrentHashMap[Int, StageElem]
+  // keyed by stage id and stage attempt id
+  private val elems = new ConcurrentHashMap[(Int, Int), StageElem]
 
+  // The comm target that was used by the "kill" links of former progress bars isn't registered
+  // any more, as these links aren't rendered any more. This field and commTargetName are kept to
+  // pass something to StageElem#init.
   private val commTargetName = s"cancel-stage-${Id.generate()}"
 
   private var sentInitCode = false
 
-  commHandler.registerCommTarget(
-    commTargetName,
-    CommTarget { (_, data) =>
-
-      Try(
-        com.github.plokhotnyuk.jsoniter_scala.core.readFromArray(data)(CancelStageReq.codec)
-      ).toEither match {
-        case Left(err) =>
-          publish.stderr(s"Error decoding message: $err" + '\n')
-        case Right(req) =>
-          val stageId = req.stageId
-          if (elems.containsKey(stageId)) {
-            publish.stderr(s"Cancelling stage $stageId" + '\n')
-            session.sparkContext.cancelStage(stageId)
-          }
-          else
-            publish.stderr(
-              s"Stage $stageId not found (only have ${elems.asScala.toVector.map(_._1).sorted})" + '\n'
-            )
-      }
-    }
-  )
-
   def newStageElem(stageId: Int, numTasks: Int, name: String, details: String): StageElem =
     elems.computeIfAbsent(
-      stageId,
+      (stageId, 0),
       _ => new StageElem(stageId, numTasks, keep, name, details, useBars)
     )
 
   def stageElem(stageId: Int): StageElem =
-    elems.get(stageId)
+    stageElemOpt(stageId).orNull
 
+  /** Latest attempt of a stage */
   private def stageElemOpt(stageId: Int): Option[StageElem] =
-    Option(elems.get(stageId))
+    elems.asScala.iterator.collect { case ((`stageId`, attempt), elem) => (attempt, elem) }
+      .toVector
+      .sortBy(_._1)
+      .lastOption
+      .map(_._2)
+
+  private def stageElemOpt(stageId: Int, stageAttemptId: Int): Option[StageElem] =
+    Option(elems.get((stageId, stageAttemptId)))
 
   private val updater = new ProgressBarUpdater()
 
+  @volatile private var reportedError = false
+
+  private def reportErrors(what: String)(f: => Unit): Unit =
+    try f
+    catch {
+      case NonFatal(e) =>
+        System.err.println(s"Error while handling Spark $what event: $e")
+        if (!reportedError) {
+          reportedError = true
+          e.printStackTrace(System.err)
+        }
+    }
+
   override def onStageSubmitted(stageSubmitted: SparkListenerStageSubmitted): Unit =
     if (progress)
-      Try {
-        val elem = newStageElem(
-          stageSubmitted.stageInfo.stageId,
-          stageSubmitted.stageInfo.numTasks,
-          stageSubmitted.stageInfo.name,
-          stageSubmitted.stageInfo.details
+      reportErrors("stage submitted") {
+        val info    = stageSubmitted.stageInfo
+        var created = false
+        val elem = elems.computeIfAbsent(
+          (info.stageId, info.attemptNumber()),
+          _ => {
+            created = true
+            new StageElem(info.stageId, info.numTasks, keep, info.name, info.details, useBars)
+          }
         )
-        elem.init(commTargetName, !sentInitCode)
-        sentInitCode = true
+        // Don't create several displays and polling loops for the same stage attempt
+        if (created) {
+          elem.init(commTargetName, !sentInitCode)
+          sentInitCode = true
 
-        updater.asyncPollUpdatesFor(elem)
+          updater.asyncPollUpdatesFor(elem)
+        }
       }
 
   override def onStageCompleted(stageCompleted: SparkListenerStageCompleted): Unit =
     if (progress)
-      Try {
-        // The stage can't be cancelled any more, and its progress bar keeps a reference
-        // to it until it's done updating, so we can forget about it here
-        for (elem <- Option(elems.remove(stageCompleted.stageInfo.stageId)))
+      reportErrors("stage completed") {
+        // Its progress bar keeps a reference to the stage until it's done updating,
+        // so we can forget about it here
+        val info = stageCompleted.stageInfo
+        for (elem <- Option(elems.remove((info.stageId, info.attemptNumber()))))
           elem.stageDone()
       }
 
   override def onTaskStart(taskStart: SparkListenerTaskStart): Unit =
     if (progress)
-      Try {
-        stageElemOpt(taskStart.stageId).foreach(_.taskStart())
+      reportErrors("task start") {
+        stageElemOpt(taskStart.stageId, taskStart.stageAttemptId).foreach(_.taskStart())
       }
 
   override def onTaskEnd(taskEnd: SparkListenerTaskEnd): Unit =
     if (progress)
-      Try {
-        stageElemOpt(taskEnd.stageId).foreach(_.taskDone())
+      reportErrors("task end") {
+        for (elem <- stageElemOpt(taskEnd.stageId, taskEnd.stageAttemptId))
+          taskEnd.reason match {
+            case org.apache.spark.Success => elem.taskDone()
+            // failed or killed (like speculative tasks), it'll be re-attempted if needed
+            case _ => elem.taskFailed()
+          }
       }
 
   override def onApplicationEnd(applicationEnd: SparkListenerApplicationEnd): Unit =

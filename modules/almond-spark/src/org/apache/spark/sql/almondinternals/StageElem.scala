@@ -35,11 +35,16 @@ final class StageElem(
     doneTasks.incrementAndGet()
   }
 
-  def stageDone(): Unit = {
-    stageDone0 = true
+  /** A task failed or was killed, so it's not on-going any more */
+  def taskFailed(): Unit = {
+    startedTasks.decrementAndGet()
   }
 
   private val cleanupScheduled = new AtomicBoolean(false)
+
+  def stageDone(): Unit = {
+    stageDone0 = true
+  }
 
   // Not used any more, kept for binary compatibility
   val extraStyle = Seq(
@@ -71,7 +76,7 @@ final class StageElem(
     val startedTasks0 = startedTasks.get()
     val onGoingCount  = startedTasks0 - doneTasks0
 
-    val donePct = math.round(100.0 * doneTasks0.toDouble / numTasks).toInt
+    val donePct = StageElem.pct(doneTasks0, numTasks)
 
     if (useBars)
       publish.updateHtml(
@@ -94,11 +99,7 @@ final class StageElem(
       val delay = 3.seconds
       val runnable: Runnable =
         () =>
-          try {
-            publish.updateHtml("", id = displayId)
-            if (useBars)
-              publish.updateHtml("", id = titleDisplayId)
-          }
+          try publish.updateHtml("", id = displayId)
           catch {
             case t: Throwable =>
               System.err.println("Error while updating message")
@@ -126,6 +127,8 @@ object StageElem {
       }
     )
     executor.setKeepAliveTime(keepAlive.length, keepAlive.unit)
+    // the keep alive time only applies to core threads with this
+    executor.allowCoreThreadTimeOut(true)
     executor
   }
 
@@ -141,7 +144,7 @@ object StageElem {
       s"<code>${escape(name.take(idx))}</code> at <code>${escape(name.drop(idx + sep.length))}</code>"
   }
 
-  private def pct(count: Int, numTasks: Int): Int =
+  private[almondinternals] def pct(count: Int, numTasks: Int): Int =
     if (numTasks <= 0) 0
     else math.max(0, math.min(100, math.round(100.0 * count.toDouble / numTasks).toInt))
 

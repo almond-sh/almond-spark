@@ -133,9 +133,10 @@ class NotebookSparkSessionBuilder(implicit
       for (url <- uiUrlOpt)
         html(s"""<a target="_blank" href="$url">Spark UI</a>""")
 
-      session.sparkContext.addSparkListener(
-        new ProgressSparkListener(session, keep0, progress0, useBars0)
-      )
+      if (progress0)
+        session.sparkContext.addSparkListener(
+          new ProgressSparkListener(session, keep0, progress0, useBars0)
+        )
 
       session.sparkContext.addSparkListener(
         new SparkListener {
