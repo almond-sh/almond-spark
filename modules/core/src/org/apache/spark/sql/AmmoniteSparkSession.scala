@@ -50,14 +50,18 @@ object AmmoniteSparkSession {
     *
     * }}}
     *
+    * Since ammonite-spark `0.14.0-RC1`, this is done automatically from the Ammonite REPL and from
+    * Almond. It's still needed from Ammonite scripts (`amm foo.sc`), where Ammonite doesn't give
+    * ammonite-spark a way to be notified of new dependencies.
+    *
     * @param session:
     *   [[SparkSession]] to add new JARs to
     */
   @deprecated(
-    "Calling this method isn't needed any more, new dependencies are passed to Spark executors automatically",
+    "Calling this method isn't needed any more, new dependencies are passed to Spark executors automatically (except from Ammonite scripts)",
     "0.14.0-RC1"
   )
-  def sync(session: SparkSession = null)(implicit replApi: ReplAPI): SparkSession = {
+  def sync(session: SparkSession = null)(implicit replApi: ReplAPI = null): SparkSession = {
 
     val session0 = Option(session).getOrElse {
       SparkSession.getDefaultSession.filter(!_.sparkContext.isStopped).getOrElse {
