@@ -22,10 +22,13 @@ object AmmoniteSparkSession {
     *   @ val rdd = sc.parallelize(1 to 100, 10)
     *
     * }}}
+    *
+    * `replApi` defaults to `null` when no implicit `ReplAPI` is in scope, like in Ammonite scripts
+    * (`amm foo.sc`), where Ammonite doesn't provide one.
     */
   def builder()(implicit
     interpApi: InterpAPI,
-    replApi: ReplAPI
+    replApi: ReplAPI = null
   ): AmmoniteSparkSessionBuilder =
     new AmmoniteSparkSessionBuilder
 
