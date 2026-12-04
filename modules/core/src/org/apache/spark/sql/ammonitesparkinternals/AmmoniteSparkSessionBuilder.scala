@@ -19,13 +19,37 @@ import scala.util.control.NonFatal
 
 object AmmoniteSparkSessionBuilder {
 
-  private def prettyDir(dir: String): String = {
-    val home = sys.props("user.home")
-
-    if (dir.startsWith(home))
-      "~" + dir.stripPrefix(home)
+  private[ammonitesparkinternals] def prettyDir(
+    dir: String,
+    home: String = sys.props("user.home")
+  ): String = {
+    val home0 = home.stripSuffix(File.separator)
+    if (home0.nonEmpty && dir == home0)
+      "~"
+    else if (home0.nonEmpty && dir.startsWith(home0 + File.separator))
+      "~" + dir.stripPrefix(home0)
     else
       dir
+  }
+
+  /** The value of an environment variable, if it's set and not empty */
+  private def envVar(name: String): Option[String] =
+    sys.env.get(name).map(_.trim).filter(_.nonEmpty)
+
+  /** Parses the content of a Spark configuration file, like spark-defaults.conf
+    *
+    * Like Spark does, this reads it as a Java properties file, so that keys and values can be
+    * separated by whitespace, '=', or ':'.
+    */
+  private[ammonitesparkinternals] def parseConf(content: String): Seq[(String, String)] = {
+    val props = new java.util.Properties
+    props.load(new java.io.StringReader(content))
+    props
+      .stringPropertyNames()
+      .asScala
+      .toVector
+      .sorted
+      .map(k => k -> props.getProperty(k).trim)
   }
 
   private def confEnvVars: Seq[String] = {
@@ -138,18 +162,27 @@ object AmmoniteSparkSessionBuilder {
       os.list(dir).filter(_.last.toLowerCase(java.util.Locale.ROOT).endsWith(".jar"))
     else Nil
 
-  private[ammonitesparkinternals] def expandClassPathEntry(entry: String): Seq[os.Path] =
-    // The JVM expands "dir/*" class path entries to the JARs of "dir".
+  private[ammonitesparkinternals] def expandClassPathEntry(entry: String): Seq[os.Path] = {
+    // The JVM expands "dir/*" class path entries (or "dir\*" on Windows) to the JARs of "dir",
+    // and "*" to the JARs of the current directory.
     // We also accept "dir/*.jar", which means the same.
-    if (entry.endsWith("/*"))
-      jarsIn(os.Path(entry.stripSuffix("/*"), os.pwd))
-    else if (entry.endsWith("/*.jar"))
-      jarsIn(os.Path(entry.stripSuffix("/*.jar"), os.pwd))
-    else {
-      val path = os.Path(entry, os.pwd)
-      if (os.exists(path)) Seq(path)
-      else Nil
+    val wildcardDirOpt =
+      if (entry == "*" || entry == "*.jar") Some("")
+      else
+        Seq("/*", "/*.jar", File.separator + "*", File.separator + "*.jar")
+          .distinct
+          .collectFirst {
+            case suffix if entry.endsWith(suffix) => entry.stripSuffix(suffix)
+          }
+    wildcardDirOpt match {
+      case Some("")  => jarsIn(os.pwd)
+      case Some(dir) => jarsIn(os.Path(dir, os.pwd))
+      case None =>
+        val path = os.Path(entry, os.pwd)
+        if (os.exists(path)) Seq(path)
+        else Nil
     }
+  }
 
   private def expandClassPath(input: String): Seq[os.Path] =
     input
@@ -198,7 +231,7 @@ object AmmoniteSparkSessionBuilder {
         .toSeq
         .flatMap(_.split(File.pathSeparator))
         .filter(_.nonEmpty)
-    l.map(_.stripSuffix("/") + "/")
+    l.map(_.stripSuffix(File.separator) + File.separator)
   }
 
   def isJdkJar(uri: URI): Boolean =
@@ -364,7 +397,7 @@ class AmmoniteSparkSessionBuilder(implicit
 
     for {
       envVar <- AmmoniteSparkSessionBuilder.confEnvVars
-      path   <- sys.env.get(envVar)
+      path   <- AmmoniteSparkSessionBuilder.envVar(envVar)
     } {
       printLine(
         s"Loading spark conf from ${AmmoniteSparkSessionBuilder.prettyDir(path)}",
@@ -375,7 +408,7 @@ class AmmoniteSparkSessionBuilder(implicit
 
     config("spark.submit.deployMode", "client")
 
-    for (master0 <- sys.env.get("SPARK_MASTER"))
+    for (master0 <- AmmoniteSparkSessionBuilder.envVar("SPARK_MASTER"))
       master(master0)
   }
 
@@ -385,14 +418,8 @@ class AmmoniteSparkSessionBuilder(implicit
 
     val content = new String(Files.readAllBytes(Paths.get(path)), StandardCharsets.UTF_8)
 
-    // Same format as spark-defaults.conf: "key value" lines, '#' starting comments
-    val extraProps = content
-      .linesIterator
-      .map(_.trim)
-      .filter(line => line.nonEmpty && !line.startsWith("#"))
-      .map(_.split("\\s+", 2))
-      .collect { case Array(k, v) => k -> v }
-      .toVector
+    // Same format as spark-defaults.conf
+    val extraProps = AmmoniteSparkSessionBuilder.parseConf(content)
 
     for ((k, v) <- extraProps if !ignore(k))
       config(k, v)
@@ -459,7 +486,7 @@ class AmmoniteSparkSessionBuilder(implicit
 
   private def host(): String =
     options0.get("spark.driver.host")
-      .orElse(sys.env.get("HOST"))
+      .orElse(AmmoniteSparkSessionBuilder.envVar("HOST"))
       .getOrElse(InetAddress.getLocalHost.getHostAddress)
 
   private def bindAddress(): String =
@@ -556,7 +583,7 @@ class AmmoniteSparkSessionBuilder(implicit
 
     val jars = (baseJars ++ sessionJars).distinct
 
-    val (sparkJars, sparkDistClassPath) = sys.env.get("SPARK_HOME") match {
+    val (sparkJars, sparkDistClassPath) = AmmoniteSparkSessionBuilder.envVar("SPARK_HOME") match {
       case None =>
         printLine("Getting spark JARs")
         val sparkJars0 =
@@ -583,7 +610,7 @@ class AmmoniteSparkSessionBuilder(implicit
           }
           .map(_.toAbsolutePath.toUri)
 
-        val sparkDistClassPath = sys.env.get("SPARK_DIST_CLASSPATH")
+        val sparkDistClassPath = AmmoniteSparkSessionBuilder.envVar("SPARK_DIST_CLASSPATH")
           .toList
           .flatMap(ClassPathUtil.classPath(_))
 
@@ -648,7 +675,7 @@ class AmmoniteSparkSessionBuilder(implicit
           config("spark.ui.port", AmmoniteClassServer.availablePortFrom(4040).toString)
 
         if (isYarn() && !options0.contains("spark.yarn.queue"))
-          for (queue <- sys.env.get("SPARK_YARN_QUEUE"))
+          for (queue <- AmmoniteSparkSessionBuilder.envVar("SPARK_YARN_QUEUE"))
             config("spark.yarn.queue", queue)
 
         def coreSiteFound =
@@ -659,8 +686,8 @@ class AmmoniteSparkSessionBuilder(implicit
 
         if (isYarn() && !coreSiteFound) {
 
-          val hadoopConfDirOpt = sys.env.get("HADOOP_CONF_DIR")
-            .orElse(sys.env.get("YARN_CONF_DIR"))
+          val hadoopConfDirOpt = AmmoniteSparkSessionBuilder.envVar("HADOOP_CONF_DIR")
+            .orElse(AmmoniteSparkSessionBuilder.envVar("YARN_CONF_DIR"))
             .orElse(Some(new File("/etc/hadoop/conf")).filter(_.isDirectory).map(_.getAbsolutePath))
 
           hadoopConfDirOpt match {
@@ -676,13 +703,13 @@ class AmmoniteSparkSessionBuilder(implicit
                 s"Adding Hadoop conf dir ${AmmoniteSparkSessionBuilder.prettyDir(dir)} to classpath",
                 s"Adding Hadoop conf dir <code>${AmmoniteSparkSessionBuilder.prettyDir(dir)}</code> to classpath"
               )
-              interpApi.load.cp(os.Path(dir))
+              interpApi.load.cp(os.Path(dir, os.pwd))
           }
         }
 
         if (hiveSupport() && !hiveSiteFound) {
 
-          val hiveConfDirOpt = sys.env.get("HIVE_CONF_DIR")
+          val hiveConfDirOpt = AmmoniteSparkSessionBuilder.envVar("HIVE_CONF_DIR")
 
           hiveConfDirOpt match {
             case None =>
@@ -695,7 +722,7 @@ class AmmoniteSparkSessionBuilder(implicit
                 s"Adding Hive conf dir ${AmmoniteSparkSessionBuilder.prettyDir(dir)} to classpath",
                 s"Adding Hive conf dir <code>${AmmoniteSparkSessionBuilder.prettyDir(dir)}</code> to classpath"
               )
-              interpApi.load.cp(os.Path(dir))
+              interpApi.load.cp(os.Path(dir, os.pwd))
           }
         }
 
