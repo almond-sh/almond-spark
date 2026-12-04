@@ -590,7 +590,8 @@ class AmmoniteSparkSessionBuilder(implicit
         (fromBaseCp ++ fromSparkDistrib, sparkDistClassPath)
     }
 
-    if (sendSparkYarnJars0 && isYarn())
+    // Respect spark.yarn.jars if users set it themselves
+    if (sendSparkYarnJars0 && isYarn() && !options0.contains("spark.yarn.jars"))
       config("spark.yarn.jars", sparkJars.map(_.toASCIIString).mkString(","))
 
     lazy val sparkJarFileSet =
