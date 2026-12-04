@@ -141,13 +141,13 @@ class SparkConnectReplTests(
     // The Connect counterpart of the algebird test of SparkReplTests: a dependency loaded after
     // the session was created has to be uploaded to the server for the UDF below to run there.
     // commons-math3 has no dependencies of its own, and isn't one of the Connect client ones.
-    test("$ivy dependency loaded after the session was created") {
+    test("dependency loaded after the session was created") {
       sparkSession(
         """
             @ import org.apache.spark.sql.functions._
             import org.apache.spark.sql.functions._
 
-            @ import $ivy.`org.apache.commons:commons-math3:3.6.1`
+            @ //> using dep org.apache.commons:commons-math3:3.6.1
 
             @ import org.apache.commons.math3.util.ArithmeticUtils
             import org.apache.commons.math3.util.ArithmeticUtils

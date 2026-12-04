@@ -258,7 +258,7 @@ class AmmoniteSparkConnectSessionBuilder(implicit
 
   /** The JARs loaded when the session is created
     *
-    * Both the ones added at the prompt (via `import $ivy.…` or `interp.load.cp`) and the ones
+    * Both the ones added at the prompt (via `//> using dep …` or `interp.load.cp`) and the ones
     * Ammonite itself was launched with: the classes compiled at the prompt reference Ammonite's own
     * runtime (`pprint` in particular, which the code the REPL generates to print results calls),
     * and the Connect server needs those to deserialize the closures of UDFs.
@@ -287,7 +287,7 @@ class AmmoniteSparkConnectSessionBuilder(implicit
     if (!SparkConnectDependencies.sparkConnectClientFound(loader))
       sys.error(
         "No Spark Connect client found in this session. Load one with " +
-          "import $ivy.`org.apache.spark::spark-connect-client-jvm:VERSION`"
+          "//> using dep org.apache.spark::spark-connect-client-jvm:VERSION"
       )
 
     val sessionClass    = connectSessionClass(loader)
@@ -333,7 +333,7 @@ class AmmoniteSparkConnectSessionBuilder(implicit
       for (uri <- jars)
         session.addArtifact(uri)
 
-      // …and those added later on, via import $ivy.`…` or interp.load.cp
+      // …and those added later on, via //> using dep … or interp.load.cp
       replApi.sess.frames.head.addHook {
         new Frame.Hook {
           def addClasspath(additional: Seq[URL]): Unit =

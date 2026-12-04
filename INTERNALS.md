@@ -1,7 +1,7 @@
 
 ## How is the spark classpath handled?
 
-By default, the classpath is entirely managed from Ammonite — you don't need a Spark distribution or `SPARK_HOME`. The Ammonite process corresponds to the Spark driver. The classpath you can access from the session is the one of the driver. Spark is loaded in the driver when the user loads it, e.g. via ``import $ivy.`org.apache.spark::spark-sql:2.3.1` ``. You can load the Spark version of your choice this way.
+By default, the classpath is entirely managed from Ammonite — you don't need a Spark distribution or `SPARK_HOME`. The Ammonite process corresponds to the Spark driver. The classpath you can access from the session is the one of the driver. Spark is loaded in the driver when the user loads it, e.g. via `//> using dep org.apache.spark::spark-sql:2.3.1`. You can load the Spark version of your choice this way.
 
 The executor classpath depends on the cluster manager used:
 

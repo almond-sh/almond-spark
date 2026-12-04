@@ -138,7 +138,8 @@ class ScriptFileTestsDefinitions(
           |val ds = Seq(1, 2, 3).toDS().map(_ * 10).collect().toList
           |println(s"RESULT ds=${ds.mkString(",")}")
           |""".stripMargin,
-        // dependency added after the SparkSession was created
+        // dependency added after the SparkSession was created (in scripts, Ammonite ignores
+        // `//> using` directives found after Scala code, so `import $ivy` is needed here)
         """import $ivy.`org.jsoup:jsoup:1.17.2`""",
         // Ammonite doesn't let ammonite-spark know about new dependencies in scripts,
         // so these have to be passed to Spark manually via sync()

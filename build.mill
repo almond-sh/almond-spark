@@ -284,7 +284,7 @@ trait AlmondToreeSpark extends CrossScalaModule with AmmSparkPublishModule with 
 def testRepo: T[PathRef] = {
 
   // All modules whose artifacts the tests need to resolve at runtime, via the
-  // `import $ivy.`sh.almond::ammonite-spark:…`` in the embedded Ammonite REPL
+  // `//> using dep sh.almond::ammonite-spark:…` in the embedded Ammonite REPL
   // (which also pulls the matching spark-stubs_* dynamically through coursier).
   val publishModules: Seq[AmmSparkPublishModule] =
     Seq(`spark-stubs_24`, `spark-stubs_30`) ++
