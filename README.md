@@ -31,9 +31,10 @@ The rest of this README is mostly written for Ammonite, but applies to Almond to
    1. [How `SPARK_HOME` and `SPARK_DIST_CLASSPATH` are handled](#how-spark_home-and-spark_dist_classpath-are-handled)
    2. [Loading `spark-defaults.conf`](#loading-spark-defaultsconf)
 7. [Using with Spark Connect](#using-with-spark-connect) (experimental)
-8. [Troubleshooting](#troubleshooting)
-9. [Compatibility](#compatibility)
-10. [Contributing](#contributing)
+8. [Using with Kubernetes (experimental)](#using-with-kubernetes-experimental)
+9. [Troubleshooting](#troubleshooting)
+10. [Compatibility](#compatibility)
+11. [Contributing](#contributing)
 
 
 
@@ -78,7 +79,7 @@ Note the use of `AmmoniteSparkSession.builder()`, instead of `SparkSession.build
 
 The builder returned by `AmmoniteSparkSession.builder()` extends the one of `SparkSession.builder()`, so that one can call `.appName("foo")`, `.config("key", "value")`, etc. on it.
 
-See below for how to use it with [standalone clusters](#using-with-standalone-cluster), and how to use it with [YARN clusters](#using-with-yarn-cluster).
+See below for how to use it with [standalone clusters](#using-with-standalone-cluster), how to use it with [YARN clusters](#using-with-yarn-cluster), and (experimentally) with [Kubernetes](#using-with-kubernetes-experimental).
 
 By default, *ammonite-spark* does *not* require a Spark distribution: the driver and executor classpaths are managed from the Ammonite session via ``import $ivy.`…` `` statements. If you already have a Spark distribution installed, you can also use it via `SPARK_HOME` — see [Using a provided Spark distribution](#using-a-provided-spark-distribution). See [INTERNALS](INTERNALS.md) for more details.
 
@@ -292,6 +293,34 @@ then be used as `Dataset` elements as is: the Connect client recognizes the clas
 generates for each command, and finds the instance enclosing them by itself. Case classes defined
 in a predef or a script aren't recognized that way, and still need the
 `OuterScopes.addOuterScope(this)` call described [below](#getting-orgapachesparksqlanalysisexception-when-calling-tods).
+
+## Using with Kubernetes (experimental)
+
+> [!WARNING]
+> Kubernetes support is **new and experimental**. It is only tested in a limited setup (see below), it may not work with your cluster yet, and how it is set up may change in future versions. Please [report issues](https://github.com/almond-sh/almond-spark/issues) if you try it.
+
+*almond-spark* can run Spark executors as pods in a Kubernetes cluster, in [client mode](https://spark.apache.org/docs/latest/running-on-kubernetes.html#client-mode): the Ammonite session or Almond kernel is the driver, and the executor pods connect back to it.
+
+It is only tested with a [provided Spark distribution](#using-a-provided-spark-distribution), so set it up as described in that section first (set `SPARK_HOME`, load `$SPARK_HOME/jars` on the driver classpath, start Ammonite with `--tmp-output-directory`). Then set the master to `k8s://…` when building the session, and pass the executor image:
+```scala
+@ val spark = {
+    AmmoniteSparkSession.builder()
+      .master("k8s://https://<api-server-host>:<port>")
+      .config("spark.kubernetes.container.image", "<executor-image>")
+      .config("spark.driver.host", "<address-the-pods-can-reach-the-driver-at>")
+      .config("spark.executor.instances", "2")
+      .config("spark.executor.memory", "2g")
+      .getOrCreate()
+  }
+```
+
+Things to be aware of:
+- **Executor image**: unlike with YARN, *almond-spark* does not send the Spark JARs to the executors: their classpath is the one of the image the pods run (`spark.kubernetes.container.image`). That image must ship the same Spark version (and Scala binary version) as the one loaded in the session. The tests build it from the very Spark distribution `SPARK_HOME` points to, with the `kubernetes/dockerfiles/spark/Dockerfile` that ships in it. JARs loaded in the session (via `import $ivy` or `interp.load.cp`) are still passed via `spark.jars`, and fetched by the executors from the driver.
+- **Networking**: the executor pods must be able to reach the driver, so set `spark.driver.host` (or `SPARK_DRIVER_HOST` for the tests) to an address of the machine running Ammonite / Almond that's routable from the pods. When the driver itself runs in a pod, a headless service in front of it is the usual way to go (see the [Spark documentation](https://spark.apache.org/docs/latest/running-on-kubernetes.html#client-mode-networking)).
+- **Credentials**: Spark reads the cluster credentials from the kubeconfig (`KUBECONFIG` or `~/.kube/config`), or from the service account when running in a pod. It needs to be allowed to create, watch and delete pods in the target namespace (`spark.kubernetes.namespace`).
+- **Resources**: if the cluster can't schedule the executor pods (not enough memory or CPU, say), they stay pending, and Spark jobs wait for them rather than failing.
+
+The [Spark on Kubernetes documentation](https://spark.apache.org/docs/latest/running-on-kubernetes.html) lists all the `spark.kubernetes.*` options. See [TESTS](TESTS.md) for how the Kubernetes tests run (single-node [kind](https://kind.sigs.k8s.io) cluster, executor image built from the distribution), and [INTERNALS](INTERNALS.md) for how the executor classpath is computed.
 
 ## Troubleshooting
 

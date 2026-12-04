@@ -35,6 +35,49 @@ $ ./mill-in-docker-with-yarn-cluster.sh yarn-spark-distrib-tests.testForked
 ```
 Note that Mill is run inside a docker container in the last two cases. These commands start a dockerized single-node YARN cluster, and shut it down upon exit.
 
+Run the tests against a Kubernetes cluster _using a provided spark distribution_ with
+```
+$ ./mill k8s-spark-distrib-tests.3_5_8__3__8.testForked
+```
+This one needs docker, but not to run Mill in it: it starts a single-node Kubernetes cluster in
+docker (via [kind](https://kind.sigs.k8s.io), downloaded on the fly), builds an executor image out
+of the Spark distribution the tests use, and loads it in the cluster. Only the executors run in the
+cluster - the driver is the JVM running the tests, like in the YARN tests.
+
+All the Spark versions share that cluster, and each test run asks it for an executor with a bit
+more than 2 GB of memory. So when running the tests of several Spark versions at once, ask Mill
+not to run them in parallel, like
+```
+$ ./mill -j1 'k8s-spark-distrib-tests.__.testForked'
+```
+Otherwise, the executors that don't fit in the cluster stay pending, and their tests wait for them
+forever rather than failing.
+
+The cluster is left running when Mill exits, so that one can have a look at it afterwards:
+```
+$ ./mill k8s-cluster.dumpLogs   # pods, events, and the logs of the executor pods
+$ ./mill k8s-cluster.deleteCluster
+```
+The next test runs reuse it, unless it was created with another configuration (other mounts, or
+another node image, see below), in which case it is deleted and created anew. A new one is also
+created if it's gone, deleted with the command above or otherwise.
+
+Only Spark distributions are tested that way - there's no Maven-based equivalent of
+`yarn-tests`: with YARN, the executor classpath is the one of the driver, sent over via
+`spark.yarn.jars`, while with Kubernetes it's the one baked in the executor image, which we build
+from a distribution.
+
+The tests run in client mode, so the executor pods connect back to the driver, at the address of
+this machine on the docker network of the cluster. A few environment variables allow to adjust that
+when the defaults don't fit - running Mill in a container, say:
+
+| Variable | Effect |
+|----------|--------|
+| `AMMSPARK_K8S_CLUSTER_NAME` | Name of the kind cluster (`ammonite-spark-<hash of the path of this checkout>` by default, so that checkouts don't share a cluster) |
+| `AMMSPARK_K8S_NODE_IMAGE` | Kubernetes version of the cluster (`kindest/node:…`) |
+| `AMMSPARK_K8S_API_SERVER` | URL of the API server, if the one kind writes in its kubeconfig isn't reachable from the driver |
+| `AMMSPARK_K8S_DRIVER_HOST` | Address the executor pods can reach the driver at |
+
 ### Without Docker, and on Windows
 
 `start-yarn-cluster.sh` starts a single-node HDFS and YARN cluster on the local Linux

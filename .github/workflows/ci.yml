@@ -27,6 +27,7 @@ jobs:
       yarn-spark-distrib-tests: ${{ steps.list.outputs.yarn-spark-distrib-tests }}
       connect-tests: ${{ steps.list.outputs.connect-tests }}
       connect-spark-distrib-tests: ${{ steps.list.outputs.connect-spark-distrib-tests }}
+      k8s-spark-distrib-tests: ${{ steps.list.outputs.k8s-spark-distrib-tests }}
     steps:
     - uses: actions/checkout@v7
       with:
@@ -37,7 +38,7 @@ jobs:
         disableFallback: true
     - id: list
       run: |
-        MODULES="local-tests standalone-tests yarn-tests local-spark-distrib-tests yarn-spark-distrib-tests connect-tests connect-spark-distrib-tests"
+        MODULES="local-tests standalone-tests yarn-tests local-spark-distrib-tests yarn-spark-distrib-tests connect-tests connect-spark-distrib-tests k8s-spark-distrib-tests"
         SELECTOR="{$(echo $MODULES | tr ' ' ',')}[_].testForked"
         HEAD_SHA="$(git rev-parse HEAD)"
         SELECTIVE=false
@@ -298,6 +299,32 @@ jobs:
           --hadoop-version "$HADOOP_VERSION" \
           --jvm-version "$JVM_VERSION" \
           "yarn-spark-distrib-tests.$CROSS.testForked"
+
+  k8s-distrib-tests:
+    needs: list-tests
+    if: needs.list-tests.outputs.k8s-spark-distrib-tests != '[]'
+    runs-on: ubuntu-latest
+    # a driver that can't reach its executor pods (or the other way around) waits forever rather
+    # than failing, so don't let a broken run eat a whole runner
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        cross: ${{ fromJson(needs.list-tests.outputs.k8s-spark-distrib-tests) }}
+    steps:
+    - uses: actions/checkout@v7
+    - uses: coursier/cache-action@v9
+      with:
+        disableFallback: true
+    # Mill brings up a dockerized Kubernetes cluster itself (see the k8s-cluster module), and runs
+    # the executor pods in it. The driver is the test JVM, running here.
+    - run: |
+        CROSS="$(echo '${{ matrix.cross }}' | sed 's/\./_/g; s/-/__/g')"
+        ./mill "k8s-spark-distrib-tests.$CROSS.testForked" || {
+          # the cluster outlives the command above, so we can still ask it what happened
+          ./mill k8s-cluster.dumpLogs
+          exit 1
+        }
 
   checks:
     timeout-minutes: 15
