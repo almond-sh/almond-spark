@@ -5,6 +5,7 @@ import java.nio.file.{Files, StandardOpenOption}
 
 import almond.interpreter.api.{CommHandler, CommTarget, DisplayData, OutputHandler}
 
+import scala.annotation.tailrec
 import scala.concurrent.duration.{Duration, DurationInt, FiniteDuration}
 import scala.util.control.NonFatal
 import java.nio.charset.StandardCharsets
@@ -40,7 +41,10 @@ final class SendLog(
 
   private def withExponentialBackOff[T](f: => T): T = {
 
+    @tailrec
     def helper(delay: Duration): T = {
+      if (!keepReading)
+        throw new InterruptedException("Stopped")
       val res =
         try Some(f)
         catch {
@@ -69,17 +73,17 @@ final class SendLog(
 
         import com.github.plokhotnyuk.jsoniter_scala.core.writeToArray
 
+        val home = sys.props("user.home")
+
         val fileName0 = Option(fileName).getOrElse {
-          val p    = f.getAbsolutePath
-          val home = sys.props("user.home")
-          if (replaceHome && p.startsWith(home))
-            "~" + p.stripPrefix(home)
-          else
-            p
+          val p = f.getAbsolutePath
+          if (replaceHome) SendLog.replaceHome(p, home)
+          else p
         }
 
         val msg = writeToArray(SendLog.Open(fileName0, prefix))
 
+        var opened = false
         try {
           withExponentialBackOff {
             commHandler.commOpen(
@@ -89,18 +93,15 @@ final class SendLog(
               metadata = SendLog.emptyObj
             )
           }
+          opened = true
 
-          while (!gotAck)
+          while (!gotAck && keepReading)
             Thread.sleep(delay.toMillis)
 
           TailFile(f, () => keepReading, delay, lineBufferSize) { lines =>
             val lines0 =
-              if (replaceHome) {
-                val home = sys.props("user.home")
-                lines.map(_.replace(home, "~"))
-              }
-              else
-                lines
+              if (replaceHome) lines.map(SendLog.replaceHome(_, home))
+              else lines
             val res = writeToArray(SendLog.Data(lines0))
             withExponentialBackOff {
               commHandler.commMessage(commId, res, SendLog.emptyObj)
@@ -110,21 +111,32 @@ final class SendLog(
         catch {
           case _: InterruptedException =>
           // normal exit
+          case NonFatal(e) =>
+            System.err.println(s"Thread $threadName crashed")
+            e.printStackTrace(System.err)
         }
         finally
-          // no re-attempt here…
-          commHandler.commClose(commId, SendLog.emptyObj, SendLog.emptyObj)
+          if (opened)
+            // no re-attempt here…
+            try commHandler.commClose(commId, SendLog.emptyObj, SendLog.emptyObj)
+            catch {
+              case NonFatal(e) =>
+                System.err.println(s"Warning: error while closing log comm ($e)")
+            }
       }
     }
+
+  thread.setDaemon(true)
 
   def init()(implicit outputHandler: OutputHandler): Unit =
     outputHandler.js(SendLog.jsInit(commTarget))
 
   def start(): Unit = {
     assert(keepReading, "Already stopped")
-    if (!thread.isAlive)
+    // Thread#isAlive is false once a thread terminated too, and threads can't be started twice
+    if (thread.getState == Thread.State.NEW)
       synchronized {
-        if (!thread.isAlive)
+        if (thread.getState == Thread.State.NEW)
           thread.start()
       }
   }
@@ -192,13 +204,34 @@ object SendLog {
       }
     )(_ => ())
 
-    // It seems the file must exist for the reader above to get content appended to it.
-    if (!f.exists())
-      Files.write(f.toPath, Array.emptyByteArray, StandardOpenOption.CREATE)
+    createIfNeeded(f)
 
     sendLog.init()
     sendLog
   }
+
+  /** Replaces the home directory with `~` in `s`, if it's not followed by other name characters
+    */
+  private[almondinternals] def replaceHome(s: String, home: String): String = {
+    val home0 = home.stripSuffix(File.separator)
+    if (home0.isEmpty) s
+    else
+      s.replaceAll(
+        java.util.regex.Pattern.quote(home0) + "(?![\\w.-])",
+        java.util.regex.Matcher.quoteReplacement("~")
+      )
+  }
+
+  /** Creates `f` if it doesn't exist
+    *
+    * It seems the file must exist for the reader above to get content appended to it.
+    */
+  private[almondinternals] def createIfNeeded(f: File): Unit =
+    if (!f.exists()) {
+      for (parent <- Option(f.toPath.toAbsolutePath.getParent))
+        Files.createDirectories(parent)
+      Files.write(f.toPath, Array.emptyByteArray, StandardOpenOption.CREATE)
+    }
 
   // Only works in the classic Jupyter Notebook (< 7), not in JupyterLab or Notebook >= 7,
   // where the JavaScript of outputs can't access the kernel.

@@ -3,7 +3,6 @@ package org.apache.spark.sql.almondinternals
 import almond.api.JupyterApi
 
 import java.io.{File, PrintStream}
-import java.nio.file.{Files, StandardOpenOption}
 
 import scala.concurrent.duration.{DurationInt, FiniteDuration}
 
@@ -35,11 +34,14 @@ final class SendLogToConsole(
       }
     }
 
+  thread.setDaemon(true)
+
   def start(): Unit = {
     assert(keepReading, "Already stopped")
-    if (!thread.isAlive)
+    // Thread#isAlive is false once a thread terminated too, and threads can't be started twice
+    if (thread.getState == Thread.State.NEW)
       synchronized {
-        if (!thread.isAlive)
+        if (thread.getState == Thread.State.NEW)
           thread.start()
       }
   }
@@ -55,9 +57,7 @@ object SendLogToConsole {
 
   def start(f: File)(implicit jupyterApi: JupyterApi): SendLogToConsole = {
 
-    // It seems the file must exist for the reader above to get content appended to it.
-    if (!f.exists())
-      Files.write(f.toPath, Array.emptyByteArray, StandardOpenOption.CREATE)
+    SendLog.createIfNeeded(f)
 
     val sendLog = new SendLogToConsole(f, jupyterApi.consoleErr)
     sendLog.start()
