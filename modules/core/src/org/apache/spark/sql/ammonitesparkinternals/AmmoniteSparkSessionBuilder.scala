@@ -398,6 +398,14 @@ object AmmoniteSparkSessionBuilder {
       noop
   }
 
+  /** Adds a directory to the class path of the Ammonite session
+    *
+    * Goes through `cp(java.net.URL)`, whose signature is the same in Ammonite 3.0 and 3.1, unlike
+    * `cp(os.Path)` in 3.0, that became `cp(java.nio.file.Path)` in 3.1.
+    */
+  private def addToClassPath(interpApi: InterpAPI, dir: String): Unit =
+    interpApi.load.cp(os.Path(dir, os.pwd).toNIO.toUri.toURL)
+
   private def jarsIn(dir: os.Path): Seq[os.Path] =
     if (os.isDir(dir))
       os.list(dir).filter(_.last.toLowerCase(java.util.Locale.ROOT).endsWith(".jar"))
@@ -961,7 +969,7 @@ class AmmoniteSparkSessionBuilder(implicit
                 s"Adding Hadoop conf dir ${AmmoniteSparkSessionBuilder.prettyDir(dir)} to classpath",
                 s"Adding Hadoop conf dir <code>${AmmoniteSparkSessionBuilder.htmlEscape(AmmoniteSparkSessionBuilder.prettyDir(dir))}</code> to classpath"
               )
-              interpApi.load.cp(os.Path(dir, os.pwd))
+              AmmoniteSparkSessionBuilder.addToClassPath(interpApi, dir)
           }
         }
 
@@ -980,7 +988,7 @@ class AmmoniteSparkSessionBuilder(implicit
                 s"Adding Hive conf dir ${AmmoniteSparkSessionBuilder.prettyDir(dir)} to classpath",
                 s"Adding Hive conf dir <code>${AmmoniteSparkSessionBuilder.htmlEscape(AmmoniteSparkSessionBuilder.prettyDir(dir))}</code> to classpath"
               )
-              interpApi.load.cp(os.Path(dir, os.pwd))
+              AmmoniteSparkSessionBuilder.addToClassPath(interpApi, dir)
           }
         }
 

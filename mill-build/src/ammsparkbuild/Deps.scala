@@ -3,9 +3,12 @@ package ammsparkbuild
 import mill.scalalib.*
 
 object Deps {
-  def ammoniteCompiler = mvn"sh.almond.ammonite:::ammonite-compiler:${Versions.ammonite}"
-  def ammoniteReplApi  = mvn"sh.almond.ammonite:::ammonite-repl-api:${Versions.ammonite}"
-  def ammoniteRepl     = mvn"sh.almond.ammonite:::ammonite-repl:${Versions.ammonite}"
+  // Since 3.1, Ammonite modules are cross-versioned against the Scala binary version
+  // (ammonite-repl_2.13) rather than the full one (ammonite-repl_2.13.11)
+  def ammonite         = mvn"sh.almond.ammonite::ammonite:${Versions.ammonite}"
+  def ammoniteCompiler = mvn"sh.almond.ammonite::ammonite-compiler:${Versions.ammonite}"
+  def ammoniteReplApi  = mvn"sh.almond.ammonite::ammonite-repl-api:${Versions.ammonite}"
+  def ammoniteRepl     = mvn"sh.almond.ammonite::ammonite-repl:${Versions.ammonite}"
 
   def classPathUtil = mvn"io.get-coursier::class-path-util:0.1.4"
   def jsoniterScalaCore =
@@ -38,4 +41,8 @@ object Deps {
     mvn"org.apache.spark::spark-sql:$ver"
   }
   def utest = mvn"com.lihaoyi::utest:0.9.5"
+
+  // Compile-time only, provided by Ammonite at runtime (Ammonite 3.0.10 ships 0.11.5,
+  // and 3.1.1 ships 0.11.10)
+  def osLib = mvn"com.lihaoyi::os-lib:0.11.5"
 }

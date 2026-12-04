@@ -98,8 +98,7 @@ class TestRepl {
     "ammonite.repl.ReplBridge",
     "repl",
     new ReplApiImpl {
-      def replArgs0 = Vector.empty[Bind[_]]
-      def printer   = printer0
+      def printer = printer0
 
       def sess                     = sess0
       val prompt                   = Ref("@")
@@ -125,7 +124,8 @@ class TestRepl {
             case _                   =>
           }
 
-        def exec(file: os.Path): Unit = {
+        def exec(file0: java.nio.file.Path): Unit = {
+          val file = os.Path(file0, os.pwd)
           interp.watch(file)
           apply(normalizeNewlines(os.read(file)))
         }
@@ -135,7 +135,7 @@ class TestRepl {
 
   val basePredefs =
     if (predef._1.isEmpty) Nil
-    else Seq(PredefInfo(Name("testPredef"), predef._1, false, predef._2))
+    else Seq(PredefInfo(Name("testPredef"), predef._1, false, predef._2.map(_.toNIO)))
 
   for ((error, _) <- interp.initializePredef(basePredefs, Seq(), extraBridges)) {
     val (msgOpt, causeOpt) = error match {
