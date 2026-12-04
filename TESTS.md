@@ -3,7 +3,7 @@ Run the tests with `local` master with
 $ ./mill local-tests._.testForked
 ```
 
-Run the tests with against a standalone cluster with
+Run the tests against a standalone cluster with
 ```
 $ ./mill standalone-tests.testForked
 ```
@@ -18,7 +18,7 @@ Run the tests against a YARN cluster _using a provided spark distribution_ with
 ```
 $ ./mill-in-docker-with-yarn-cluster.sh yarn-spark-distrib-tests.testForked
 ```
-Note that Mill is run inside a docker container in the last two cases. These commands starts a dockerized single-node YARN cluster, and shut it down upon exit.
+Note that Mill is run inside a docker container in the last two cases. These commands start a dockerized single-node YARN cluster, and shut it down upon exit.
 
 ## Spark logs
 

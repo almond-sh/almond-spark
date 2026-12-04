@@ -12,6 +12,8 @@ object ToreeSqlTests extends TestSuite {
           "\"a\\\"\\\"\\\"b\\\\c\\nd\\te\""
       )
       assert(ToreeSql.stringLiteral("\u0001") == "\"\\u0001\"")
+      assert(ToreeSql.stringLiteral("a\bb\fc") == "\"a\\bb\\fc\"")
+      assert(ToreeSql.stringLiteral("a" + 26.toChar + "b") == "(\"a\" + 26.toChar + \"b\")")
     }
 
     test("sql magic") {

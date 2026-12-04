@@ -27,7 +27,7 @@ class NotebookSparkSessionBuilder(implicit
 
   override def printLine(line: String, htmlLine: String = null): Unit =
     if (htmlLine == null)
-      publish.html(line + System.lineSeparator())
+      publish.html(AmmoniteSparkSessionBuilder.htmlEscape(line) + System.lineSeparator())
     else
       publish.html(htmlLine)
 
@@ -75,7 +75,15 @@ class NotebookSparkSessionBuilder(implicit
     this
   }
 
-  override def getOrCreate(): SparkSession = {
+  override def getOrCreate(): SparkSession =
+    if (AmmoniteSparkSessionBuilder.existingSession().nonEmpty)
+      // Spark's getOrCreate returns the existing session in that case. Don't send logs
+      // or register listeners a second time.
+      super.getOrCreate()
+    else
+      createNotebookSession()
+
+  private def createNotebookSession(): SparkSession = {
 
     lazy val defaultLogFileOpt = NotebookSparkSessionBuilder.logFile(classOf[SparkSession])
 
@@ -112,22 +120,24 @@ class NotebookSparkSessionBuilder(implicit
 
       val session = super.getOrCreate()
 
-      val reverseProxyUrlOpt = session.sparkContext.getConf.getOption("spark.ui.reverseProxyUrl")
-        .filter { _ =>
-          session.sparkContext.getConf.getOption("spark.ui.reverseProxy").contains("true")
-        }
+      val conf = session.sparkContext.getConf
+      val reverseProxyUrlOpt = conf.getOption("spark.ui.reverseProxyUrl")
+        .filter(_ => conf.getBoolean("spark.ui.reverseProxy", defaultValue = false))
       val uiUrlOpt = reverseProxyUrlOpt
         .map { reverseProxyUrl =>
           val appId = session.sparkContext.applicationId
-          s"$reverseProxyUrl/proxy/$appId"
+          s"${reverseProxyUrl.stripSuffix("/")}/proxy/$appId"
         }
         .orElse(session.sparkContext.uiWebUrl)
-      for (url <- uiUrlOpt)
-        html(s"""<a target="_blank" href="$url">Spark UI</a>""")
+      for (url <- uiUrlOpt) {
+        val url0 = AmmoniteSparkSessionBuilder.htmlEscape(url)
+        html(s"""<a target="_blank" rel="noopener noreferrer" href="$url0">Spark UI</a>""")
+      }
 
-      session.sparkContext.addSparkListener(
-        new ProgressSparkListener(session, keep0, progress0, useBars0)
-      )
+      if (progress0)
+        session.sparkContext.addSparkListener(
+          new ProgressSparkListener(session, keep0, progress0, useBars0)
+        )
 
       session.sparkContext.addSparkListener(
         new SparkListener {
@@ -169,13 +179,18 @@ object NotebookSparkSessionBuilder {
   }
 
   /** Finds the file Spark logs are written to, if any */
-  private[almondinternals] def logFile(clazz: Class[_]): Option[File] =
-    try
-      if (usesLog4j1) Log4jFile.logFile(clazz)
-      else Log4j2File.logFile(clazz)
-    catch {
-      // NoClassDefFoundError and the like, if the expected log4j version isn't around
-      case _: LinkageError => None
-      case NonFatal(_)     => None
-    }
+  private[almondinternals] def logFile(clazz: Class[_]): Option[File] = {
+    def attempt(f: Class[_] => Option[File]): Option[File] =
+      try f(clazz)
+      catch {
+        // NoClassDefFoundError and the like, if the expected log4j version isn't around
+        case _: LinkageError => None
+        case NonFatal(_)     => None
+      }
+    val log4j1: Class[_] => Option[File] = Log4jFile.logFile(_)
+    val log4j2: Class[_] => Option[File] = Log4j2File.logFile(_)
+    // Users can bring their own log4j version, so try the other one too if needed
+    val (first, second) = if (usesLog4j1) (log4j1, log4j2) else (log4j2, log4j1)
+    attempt(first).orElse(attempt(second))
+  }
 }

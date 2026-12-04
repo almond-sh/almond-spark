@@ -4,7 +4,7 @@ import almond.interpreter.api.OutputHandler
 
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ScheduledThreadPoolExecutor
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
 import scala.concurrent.duration.DurationInt
 
@@ -35,6 +35,13 @@ final class StageElem(
     doneTasks.incrementAndGet()
   }
 
+  /** A task failed or was killed, so it's not on-going any more */
+  def taskFailed(): Unit = {
+    startedTasks.decrementAndGet()
+  }
+
+  private val cleanupScheduled = new AtomicBoolean(false)
+
   def stageDone(): Unit = {
     stageDone0 = true
   }
@@ -62,11 +69,14 @@ final class StageElem(
 
   def update()(implicit publish: OutputHandler): Unit = {
 
+    // Read this first, so that the task counts we read below are those of a done stage if it's done
+    val stageDone1 = stageDone0
+
     val doneTasks0    = doneTasks.get()
     val startedTasks0 = startedTasks.get()
     val onGoingCount  = startedTasks0 - doneTasks0
 
-    val donePct = math.round(100.0 * doneTasks0.toDouble / numTasks).toInt
+    val donePct = StageElem.pct(doneTasks0, numTasks)
 
     if (useBars)
       publish.updateHtml(
@@ -79,21 +89,17 @@ final class StageElem(
         if (onGoingCount <= 0) ""
         else s", $onGoingCount on-going"
       val message =
-        if (stageDone0) s"<div>$htmlName (done)</div>"
+        if (stageDone1) s"<div>$htmlName (done)</div>"
         else s"<div>$htmlName ($donePct% of $numTasks $taskOrTasks$onGoingMessage)</div>"
       publish.updateHtml(message, id = displayId)
     }
 
-    if (stageDone0 && !keep) {
+    if (stageDone1 && !keep && cleanupScheduled.compareAndSet(false, true)) {
       // Allow the user to see the completed bar before wiping it
       val delay = 3.seconds
       val runnable: Runnable =
         () =>
-          try {
-            publish.updateHtml("", id = displayId)
-            if (useBars)
-              publish.updateHtml("", id = titleDisplayId)
-          }
+          try publish.updateHtml("", id = displayId)
           catch {
             case t: Throwable =>
               System.err.println("Error while updating message")
@@ -121,6 +127,8 @@ object StageElem {
       }
     )
     executor.setKeepAliveTime(keepAlive.length, keepAlive.unit)
+    // the keep alive time only applies to core threads with this
+    executor.allowCoreThreadTimeOut(true)
     executor
   }
 
@@ -136,7 +144,7 @@ object StageElem {
       s"<code>${escape(name.take(idx))}</code> at <code>${escape(name.drop(idx + sep.length))}</code>"
   }
 
-  private def pct(count: Int, numTasks: Int): Int =
+  private[almondinternals] def pct(count: Int, numTasks: Int): Int =
     if (numTasks <= 0) 0
     else math.max(0, math.min(100, math.round(100.0 * count.toDouble / numTasks).toInt))
 

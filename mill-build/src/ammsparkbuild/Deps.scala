@@ -22,6 +22,7 @@ object Deps {
     mvn"org.apache.logging.log4j:log4j-slf4j2-impl:$version"
   def slf4jApi(version: String) = mvn"org.slf4j:slf4j-api:$version"
   def scalaKernelApi            = mvn"sh.almond::scala-kernel-api:${Versions.almond}"
+  def almondApi                 = mvn"sh.almond::api:${Versions.almond}"
   def scalatags                 = mvn"com.lihaoyi::scalatags:0.13.1"
   def sparkSql(sv: String) = {
     val ver =
