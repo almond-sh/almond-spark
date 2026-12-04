@@ -13,7 +13,7 @@ object SparkHome {
     "https://github.com/scala-cli/lightweight-spark-distrib/releases/download/v0.1.0/" +
       s"spark-$sparkVersion-bin-hadoop$hadoopVersion.tgz.tgz"
 
-  private def download(url: String): os.Path = {
+  private[ammsparkbuild] def download(url: String): os.Path = {
     val cache    = coursier.cache.FileCache()
     val artifact = coursier.util.Artifact(url)
     cache.file(artifact).run.unsafeRun(true)(using cache.ec) match {

@@ -58,11 +58,13 @@ trait StandaloneCluster extends Module {
     val master = sparkMaster().master
     val args   = Seq("--host", standaloneClusterHost, "-c", "4", "-m", "4g", master)
     if (isWin) {
+      val hadoopHome = StandaloneCluster.winutilsHadoopHome(Task.dest / "hadoop")
       val process = StandaloneCluster.launch(
         home,
         "org.apache.spark.deploy.worker.Worker",
         Seq("--work-dir", (Task.dest / "work").toString) ++ args,
-        env,
+        // The executors that the worker launches inherit that
+        env + ("HADOOP_HOME" -> hadoopHome.toString),
         Task.dest
       )
       StandaloneCluster.waitFor(process, "the Spark worker to register with the master") {
@@ -96,6 +98,28 @@ object StandaloneCluster {
     val worker = home / "sbin" / s"$action-worker.sh"
     if (os.exists(worker)) worker
     else home / "sbin" / s"$action-slave.sh"
+  }
+
+  // On Windows, Spark executors call Hadoop's FileUtil.chmod on each JAR they fetch
+  // from the driver. Hadoop does that by running %HADOOP_HOME%\bin\winutils.exe, and
+  // fails if it can't find it, so that the executors exit right away (and the worker
+  // keeps launching new ones, so that Spark jobs hang). Hadoop doesn't ship Windows
+  // binaries, so we use the ones from cdarlint/winutils, pinned to a commit. That
+  // winutils.exe needs the Visual C++ runtime (VCRUNTIME140.dll), that GitHub-hosted
+  // Windows runners have.
+  private def winutilsUrl =
+    "https://raw.githubusercontent.com/cdarlint/winutils/7386986d5d8a079b5cd4464f4599766dd27e7d13/" +
+      "hadoop-3.3.6/bin/winutils.exe"
+
+  // Create a HADOOP_HOME with only bin/winutils.exe under dir, and return it
+  private def winutilsHadoopHome(dir: os.Path): os.Path = {
+    os.copy(
+      SparkHome.download(winutilsUrl),
+      dir / "bin" / "winutils.exe",
+      replaceExisting = true,
+      createFolders = true
+    )
+    dir
   }
 
   // A Spark daemon launched by launch() below, writing its output to log
