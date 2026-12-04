@@ -4,7 +4,7 @@ import almond.interpreter.api.OutputHandler
 
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ScheduledThreadPoolExecutor
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
 import scala.concurrent.duration.DurationInt
 
@@ -39,6 +39,8 @@ final class StageElem(
     stageDone0 = true
   }
 
+  private val cleanupScheduled = new AtomicBoolean(false)
+
   // Not used any more, kept for binary compatibility
   val extraStyle = Seq(
     "word-wrap: normal",
@@ -62,6 +64,9 @@ final class StageElem(
 
   def update()(implicit publish: OutputHandler): Unit = {
 
+    // Read this first, so that the task counts we read below are those of a done stage if it's done
+    val stageDone1 = stageDone0
+
     val doneTasks0    = doneTasks.get()
     val startedTasks0 = startedTasks.get()
     val onGoingCount  = startedTasks0 - doneTasks0
@@ -79,12 +84,12 @@ final class StageElem(
         if (onGoingCount <= 0) ""
         else s", $onGoingCount on-going"
       val message =
-        if (stageDone0) s"<div>$htmlName (done)</div>"
+        if (stageDone1) s"<div>$htmlName (done)</div>"
         else s"<div>$htmlName ($donePct% of $numTasks $taskOrTasks$onGoingMessage)</div>"
       publish.updateHtml(message, id = displayId)
     }
 
-    if (stageDone0 && !keep) {
+    if (stageDone1 && !keep && cleanupScheduled.compareAndSet(false, true)) {
       // Allow the user to see the completed bar before wiping it
       val delay = 3.seconds
       val runnable: Runnable =

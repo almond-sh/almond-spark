@@ -1,6 +1,6 @@
 package org.apache.spark.sql.almondinternals
 
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger, AtomicReference}
 import java.util.concurrent.{
   ConcurrentHashMap,
   ScheduledFuture,
@@ -15,6 +15,7 @@ import org.apache.spark.sql.SparkSession
 
 import scala.collection.JavaConverters._
 import scala.util.Try
+import scala.util.control.NonFatal
 
 final class ProgressSparkListener(
   session: SparkSession,
@@ -132,17 +133,28 @@ private[almondinternals] class ProgressBarUpdater(
   }
 
   def asyncPollUpdatesFor(elem: StageElem): Unit = {
-    lazy val polling: ScheduledFuture[_] = pool.scheduleAtFixedRate(
-      () => {
+    val pollingRef    = new AtomicReference[ScheduledFuture[_]]
+    val reportedError = new AtomicBoolean(false)
+    val runnable: Runnable = () =>
+      try {
+        // Read whether the stage is done *before* updating, so that the stage being marked
+        // as done while we update doesn't make us stop polling before rendering it as done
+        val done = elem.stageDone0
         elem.update()
-        if (elem.stageDone0)
-          polling.cancel(false)
-      },
-      0,
-      250,
-      TimeUnit.MILLISECONDS
-    )
-    polling
+        if (done)
+          // pollingRef can still be null if we run before scheduleAtFixedRate returned,
+          // we'll cancel polling during the next run in that case
+          Option(pollingRef.get()).foreach(_.cancel(false))
+      }
+      catch {
+        case NonFatal(e) =>
+          // keep polling, so that the stage can be shown as done later on
+          if (reportedError.compareAndSet(false, true)) {
+            System.err.println("Error while updating Spark stage progress")
+            e.printStackTrace(System.err)
+          }
+      }
+    pollingRef.set(pool.scheduleAtFixedRate(runnable, 0, 250, TimeUnit.MILLISECONDS))
   }
 
   def shutdown(): Unit =
