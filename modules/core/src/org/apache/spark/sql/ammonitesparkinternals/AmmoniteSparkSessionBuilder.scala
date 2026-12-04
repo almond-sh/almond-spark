@@ -104,15 +104,27 @@ object AmmoniteSparkSessionBuilder {
             null
         }
       val getURLs =
-        try clazz.getMethod("getURLs")
+        try {
+          val m = clazz.getMethod("getURLs")
+          m.setAccessible(true)
+          m
+        }
         catch {
           case _: NoSuchMethodException =>
+            null
+          case e: Exception
+              if e.getClass.getName == "java.lang.reflect.InaccessibleObjectException" =>
             null
         }
 
       if (ucpField != null && getURLs != null)
         (cl: ClassLoader) =>
-          Option(ucpField.get(cl)).map(getURLs.invoke(_).asInstanceOf[Array[URL]])
+          // Returning None upon errors, so that callers fall back to java.class.path
+          try Option(ucpField.get(cl)).map(getURLs.invoke(_).asInstanceOf[Array[URL]])
+          catch {
+            case _: IllegalAccessException                      => None
+            case _: java.lang.reflect.InvocationTargetException => None
+          }
       else
         noop
     }
