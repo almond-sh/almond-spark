@@ -34,7 +34,7 @@ implicit def millModuleBasePath: ModuleCtx.Nested =
     this
   )
 
-trait AmmSparkPublishModule extends PublishModule {
+trait AmmSparkPublishModule extends PublishModule with AmmoniteSnapshots {
   import mill.scalalib.publish.*
   def publishVersion = Task.Input {
     Task.env.getOrElse(
@@ -180,6 +180,7 @@ trait Core  extends CrossScalaModule with WithPropertyFile with AmmSparkPublishM
   def artifactName = "ammonite-spark"
   def compileMvnDeps = super.compileMvnDeps() ++ Seq(
     Deps.ammoniteReplApi,
+    Deps.osLib,
     Deps.sparkSql(scalaVersion())
   )
   def mvnDeps = super.mvnDeps() ++ Seq(
@@ -201,9 +202,10 @@ trait Core  extends CrossScalaModule with WithPropertyFile with AmmSparkPublishM
       .map(_.stripPrefix("v"))
   }
 
-  object test extends ScalaTests with TestModule.Utest {
+  object test extends ScalaTests with TestModule.Utest with AmmoniteSnapshots {
     def mvnDeps = super.mvnDeps() ++ Seq(
       Deps.ammoniteReplApi,
+      Deps.osLib,
       Deps.sparkSql(scalaVersion()),
       Deps.utest
     )
@@ -245,7 +247,7 @@ trait AlmondSpark     extends CrossScalaModule with AmmSparkPublishModule
     "jitpack"
   )
 
-  object test extends ScalaTests with TestModule.Utest {
+  object test extends ScalaTests with TestModule.Utest with AmmoniteSnapshots {
     def mvnDeps = super.mvnDeps() ++ Seq(
       Deps.almondApi,
       Deps.log4j2,
@@ -269,7 +271,7 @@ trait AlmondToreeSpark extends CrossScalaModule with AmmSparkPublishModule with 
     "jitpack"
   )
 
-  object test extends ScalaTests with TestModule.Utest {
+  object test extends ScalaTests with TestModule.Utest with AmmoniteSnapshots {
     def mvnDeps = super.mvnDeps() ++ Seq(
       Deps.utest
     )
@@ -415,7 +417,7 @@ trait StandaloneClusterModule extends StandaloneCluster with Cross.Module[SparkD
   }
 }
 
-trait AmmSparkTests extends TestModule {
+trait AmmSparkTests extends TestModule with AmmoniteSnapshots {
   def testFramework = "utest.runner.Framework"
   def forkArgs = Task {
     super.forkArgs() ++
@@ -503,7 +505,7 @@ def testLoggingDeps(sparkVersion: String): Seq[Dep] =
 
 object `test-definitions` extends Cross[TestDefinitions](allScalaVersions)
 trait TestDefinitions     extends CrossScalaModule with WithPropertyFile
-    with WithDependencyResourceFile {
+    with WithDependencyResourceFile with AmmoniteSnapshots {
   def jvmId                  = "temurin:11"
   def javacOptions           = super.javacOptions() ++ Seq("--release", "8")
   def propertyFilePath       = os.sub / "ammonite/ammonite-spark.properties"
