@@ -44,5 +44,5 @@ object Deps {
 
   // Compile-time only, provided by Ammonite at runtime (Ammonite 3.0.10 ships 0.11.5,
   // and 3.1.1 ships 0.11.10)
-  def osLib = mvn"com.lihaoyi::os-lib:0.11.5"
+  def osLib = mvn"com.lihaoyi::os-lib:0.11.10"
 }
