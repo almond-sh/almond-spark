@@ -8,7 +8,7 @@ object Versions {
 
   def almond             = "0.15.0"
   def jsoniterScala      = "2.13.5"
-  def sparkConnectClient = "3.5.8"
+  def sparkConnectClient = "3.5.10"
 
   // Timestamped snapshot of the Almond fork of Ammonite (https://github.com/almond-sh/Ammonite),
   // from https://central.sonatype.com/repository/maven-snapshots (see AmmoniteSnapshots)
