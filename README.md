@@ -264,6 +264,12 @@ Assuming a Connect server is listening on `sc://localhost:15002`,
 @ val n = spark.range(100).count()
 ```
 
+`ammonite-spark-connect` doesn't pull a Connect client itself: load the one of your choice, as
+above. Clients from 3.5.1 on are supported (3.5.0 can't be used from Maven, and 3.4 doesn't allow
+running classes compiled at the prompt). The Spark 4.x clients should work too, but aren't tested
+yet. They're Scala 2.13 only and built with Scala 2.13.16, so they need an Ammonite running
+Scala 2.13.16 or later. See [CONNECT.md](CONNECT.md#spark-35-and-spark-4) for more details.
+
 The endpoint defaults to the `SPARK_REMOTE` environment variable if `.remote(…)` isn't called.
 `.config("key", "value")`, `.appName(…)` and `.master(…)` are accepted like on
 `AmmoniteSparkSession.builder()`, although the last two are no-ops - where the application runs is
