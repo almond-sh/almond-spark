@@ -17,7 +17,9 @@ trait ConnectServer extends Module {
   /** Spark version of the *server* - the client one is a separate cross value */
   def connectServerSparkVersion: String
 
-  /** Scala version the server artifacts are pulled for */
+  /** Scala version of the client: the server artifacts are pulled for its binary version, and the
+    * server runs with at least that Scala version
+    */
   def connectServerScalaVersion: String
 
   /** JVM the server runs on, e.g. `"temurin:11"` */
@@ -29,16 +31,26 @@ trait ConnectServer extends Module {
 
   def connectServerClassPath: T[Seq[PathRef]] = Task {
     val sbv = connectServerScalaVersion.split('.').take(2).mkString(".")
-    def dependency(name: String) =
+    def dependency(org: String, name: String, version: String) =
       coursier.Dependency(
-        coursier.Module(
-          coursier.Organization("org.apache.spark"),
-          coursier.ModuleName(s"${name}_$sbv")
-        ),
-        coursier.version.VersionConstraint(connectServerSparkVersion)
+        coursier.Module(coursier.Organization(org), coursier.ModuleName(name)),
+        coursier.version.VersionConstraint(version)
       )
+    def sparkDependency(name: String) =
+      dependency("org.apache.spark", s"${name}_$sbv", connectServerSparkVersion)
+    // UDF closures are Java-serialized by the client, and deserialized by the server, which fails
+    // if the server runs an older Scala version than the client, whose classes might have changed
+    // serialVersionUID. Adding these brings the Scala version of the server up to the one of the
+    // client if needed, and leaves it unchanged otherwise.
+    def scalaDependency(name: String) =
+      dependency("org.scala-lang", name, connectServerScalaVersion)
     coursier.Fetch()
-      .addDependencies(dependency("spark-connect"), dependency("spark-sql"))
+      .addDependencies(
+        sparkDependency("spark-connect"),
+        sparkDependency("spark-sql"),
+        scalaDependency("scala-library"),
+        scalaDependency("scala-reflect")
+      )
       .run()
       .map(f => PathRef(os.Path(f.getAbsoluteFile)))
   }
