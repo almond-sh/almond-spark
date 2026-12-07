@@ -349,7 +349,7 @@ trait SparkDistributionModule extends Cross.Module[SparkDistribution] {
 }
 
 // Like `spark-distribution`, but with the Connect server JAR injected rather than our REPL stubs:
-// Spark 3.5 distributions ship no Connect JAR at all (Spark 4.x ones do).
+// Spark 3.5 distributions ship no Connect JAR at all. Spark 4.x ones do, and are used as is.
 object `connect-spark-distribution`
     extends Cross[ConnectSparkDistributionModule](SparkVersions.sparkConnectDistributions)
 trait ConnectSparkDistributionModule extends Cross.Module[SparkDistribution] {
@@ -369,7 +369,9 @@ trait ConnectSparkDistributionModule extends Cross.Module[SparkDistribution] {
       Task.dest,
       sparkVersion,
       crossValue.hadoopVersion,
-      extraJars = Seq(ConnectDistribServer.serverJar(sparkVersion, scalaVersion()))
+      extraJars =
+        if (Version(sparkVersion) >= firstSpark4Version) Nil
+        else Seq(ConnectDistribServer.serverJar(sparkVersion, scalaVersion()))
     )
 
     PathRef(sparkDir)
@@ -551,17 +553,21 @@ trait TestDefinitions     extends CrossScalaModule with WithPropertyFile
   )
 }
 
-lazy val sparkMavenValues: Seq[SparkMaven] = {
-  val first213SparkVersion = Version("3.2.0")
-  val firstSpark4Version   = Version("4.0.0")
-  val spark4ScalaVersions = sparkDistributionScalaVersions.iterator.collect {
+lazy val firstSpark4Version = Version("4.0.0")
+
+// Scala version of each Spark 4 distribution, by Spark version. Spark 4 artifacts use APIs added
+// in specific Scala 2.13 patch releases, so they're tested with the Scala version of the
+// corresponding Spark distribution.
+lazy val spark4ScalaVersions: Map[String, String] =
+  sparkDistributionScalaVersions.iterator.collect {
     case (distribution, scalaVersion) if Version(distribution.sparkVersion) >= firstSpark4Version =>
       distribution.sparkVersion -> scalaVersion
   }.toMap
+
+lazy val sparkMavenValues: Seq[SparkMaven] = {
+  val first213SparkVersion = Version("3.2.0")
   for {
     sparkVer <- SparkVersions.sparkMavenVersions
-    // Spark 4 artifacts use APIs added in specific Scala 2.13 patch releases.
-    // Test them with the Scala version of the corresponding Spark distribution.
     sv <-
       if (Version(sparkVer) >= firstSpark4Version) Seq(spark4ScalaVersions(sparkVer))
       else Versions.scala
@@ -609,9 +615,38 @@ trait LocalTests     extends ScalaModule with Cross.Module[SparkMaven] with With
   )
 }
 
+lazy val sparkConnectValues: Seq[SparkConnect] =
+  SparkVersions.sparkConnectVersions ++
+    SparkVersions.spark4ConnectVersions.map {
+      case (serverSparkVersion, clientSparkVersion) =>
+        def scalaVersionOf(sparkVersion: String) =
+          spark4ScalaVersions.getOrElse(
+            sparkVersion,
+            sys.error(
+              s"No Spark $sparkVersion distribution in SparkVersions.sparkDistributions " +
+                "to get a Scala version from"
+            )
+          )
+        // The client needs a Scala version at least as recent as the one it's built with, and
+        // UDF closures are Java-serialized by the client and deserialized by the server, which
+        // fails if their Scala versions differ (scala.collection.immutable.ArraySeq changed
+        // serialVersionUID between 2.13.16 and 2.13.18, say). So run the session with the most
+        // recent of the two - the server is brought up to the Scala version of the session if
+        // needed, see ConnectServer.connectServerClassPath.
+        val scalaVersion =
+          Seq(scalaVersionOf(serverSparkVersion), scalaVersionOf(clientSparkVersion))
+            .maxBy(Version(_))
+        SparkConnect(
+          serverSparkVersion = serverSparkVersion,
+          clientSparkVersion = clientSparkVersion,
+          scalaVersion = scalaVersion,
+          jvmId = "17"
+        )
+    }
+
 // Spark Connect tests, against a server started from Maven artifacts - the Connect counterpart of
 // local-tests. See connect-spark-distrib-tests below for the Spark distribution based ones.
-object `connect-tests` extends Cross[ConnectTests](SparkVersions.sparkConnectVersions)
+object `connect-tests` extends Cross[ConnectTests](sparkConnectValues)
 trait ConnectTests     extends ScalaModule with Cross.Module[SparkConnect] with WithPropertyFile
     with WithDependencyResourceFile
     with SparkTestsJvm with AmmSparkTests with ConnectServer {
@@ -625,8 +660,9 @@ trait ConnectTests     extends ScalaModule with Cross.Module[SparkConnect] with 
   def connectServerScalaVersion = crossValue.scalaVersion
   def connectServerJvmId        = s"temurin:${crossValue.jvmId}"
 
-  def propertyFilePath       = os.sub / "ammonite/ammonite-spark.properties"
-  def versionInProperties    = connect(sv).publishVersion()
+  def propertyFilePath = os.sub / "ammonite/ammonite-spark.properties"
+  def versionInProperties =
+    connect(if (sv.startsWith("2.13.")) Versions.scala213 else Versions.scala212).publishVersion()
   def dependencyResourcePath = os.sub / "ammonite/spark/amm-test-dependencies.txt"
 
   def moduleDeps = Seq(

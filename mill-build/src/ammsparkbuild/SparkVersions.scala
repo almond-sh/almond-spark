@@ -24,12 +24,6 @@ object SparkVersions {
 
   // Spark Connect only gained a ClassFinder - so the ability to run REPL compiled classes at all -
   // in 3.5.0; the 3.4 client has neither ClassFinder nor SparkSession.registerClassFinder.
-  //
-  // Spark 4 is left out for now: its Connect client is Scala 2.13 only and built with 2.13.16,
-  // while this build is on 2.13.11, and bumping it isn't possible yet - almond's scala-kernel-api
-  // isn't published for 2.13.16, which almond-spark needs. ammonite-spark-connect itself is
-  // written for both lines (see CONNECT.md), so this list is the only thing to change once that
-  // bump can happen.
   val sparkConnectVersions = Seq(
     SparkConnect(
       serverSparkVersion = "3.5.8",
@@ -55,8 +49,25 @@ object SparkVersions {
     )
   )
 
+  // Spark 4 Connect tests, as (server Spark version, client Spark version). The Spark 4 clients
+  // are Scala 2.13 only, and built with recent Scala 2.13 versions, more recent than the one
+  // ammonite-spark-connect is built with. So these run with the most recent of the Scala versions
+  // of the Spark distributions of the client and server versions, which must both be in
+  // sparkDistributions (see sparkConnectValues in build.mill), and on Java 17, that Spark 4
+  // requires.
+  val spark4ConnectVersions = Seq(
+    "4.0.3" -> "4.0.3",
+    "4.1.2" -> "4.1.2",
+    "4.2.0" -> "4.2.0",
+    // mixed client / server versions, like above
+    "4.2.0" -> "4.0.3"
+  )
+
   val sparkConnectDistributions = Seq(
-    SparkDistribution("3.5.8", hadoopVersion = "3", jvmId = "11")
+    SparkDistribution("3.5.8", hadoopVersion = "3", jvmId = "11"),
+    SparkDistribution("4.0.3", hadoopVersion = "3", jvmId = "17"),
+    SparkDistribution("4.1.2", hadoopVersion = "3", jvmId = "17"),
+    SparkDistribution("4.2.0", hadoopVersion = "3", jvmId = "17")
   )
 
   /** Distributions the Kubernetes tests run against

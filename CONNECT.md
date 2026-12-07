@@ -23,7 +23,9 @@ The same `ammonite-spark-connect` JAR is meant to run with both the 3.5 and the 
 - the session: the Connect session is `org.apache.spark.sql.SparkSession` up to 3.5, and `org.apache.spark.sql.connect.SparkSession` (a subclass of the abstract `org.apache.spark.sql.SparkSession` of `spark-sql-api`) in 4.x. `org.apache.spark.sql.SparkSession` is the type returned to users in both cases. `AmmoniteSparkConnectSessionBuilder` doesn't extend the Spark builder, unlike `AmmoniteSparkSessionBuilder` in core: it records its settings, then creates the underlying Connect builder reflectively and passes them to it.
 - artifacts: `org.apache.spark.sql.connect.client.Artifact` in 3.5, `org.apache.spark.sql.Artifact` in 4.x. `Artifacts` creates class artifacts reflectively, and `SessionClassFinder` only mentions `Artifact` in an erased `Iterator[Artifact]` return type.
 
-Spark 4 is not tested yet though: the 4.x client is Scala 2.13 only and built with Scala 2.13.16, while this project is built with 2.13.11. It can't move to 2.13.16 until almond's `scala-kernel-api` is published for it. Once it can, adding Spark 4 to `SparkVersions.sparkConnectVersions` in the build should be enough to test it.
+The 4.x clients are Scala 2.13 only, and built with recent Scala 2.13 versions (2.13.16 for Spark 4.0, 2.13.17 for 4.1, 2.13.18 for 4.2), more recent than the 2.13.11 `ammonite-spark-connect` is built with. That's fine for `ammonite-spark-connect` itself, but the Ammonite session it runs in has to use a Scala version at least as recent as the one of the client.
+
+The Scala version of the session also matters for the server: UDF closures are Java-serialized by the client and deserialized by the server, and some Scala collection classes changed `serialVersionUID` between 2.13 patch versions (`scala.collection.immutable.ArraySeq` between 2.13.16 and 2.13.18, for example). So UDFs fail with "Failed to unpack scala udf" if the Scala versions of the client and of the server differ that way.
 
 ## Classes compiled at the prompt
 
@@ -51,7 +53,7 @@ Like the classic builder, the builder loads Spark configuration from the files i
 
 ## Tests
 
-- `connect-tests` starts a Connect server from Maven artifacts, for each `SparkVersions.sparkConnectVersions` entry. Each entry has its own server and client versions, and at least one has them differ, as handling different client and server versions is what Connect is for. The client version of an entry is the one loaded in the test sessions, independently of the 3.5.1 the module is compiled against.
-- `connect-spark-distrib-tests` starts a server with `sbin/start-connect-server.sh` of a Spark distribution (`SparkVersions.sparkConnectDistributions`). Spark 3.5 distributions don't ship the Connect server JAR, so the build adds it.
+- `connect-tests` starts a Connect server from Maven artifacts, for each `SparkVersions.sparkConnectVersions` and `SparkVersions.spark4ConnectVersions` entry. Each entry has its own server and client versions, and some have them differ, as handling different client and server versions is what Connect is for. The client version of an entry is the one loaded in the test sessions, independently of the 3.5.1 the module is compiled against. Spark 4 entries run on Java 17, with the most recent of the Scala versions of the Spark distributions of their client and server versions, and the Scala version of the server is brought up to that one (see above).
+- `connect-spark-distrib-tests` starts a server with `sbin/start-connect-server.sh` of a Spark distribution (`SparkVersions.sparkConnectDistributions`). Spark 3.5 distributions don't ship the Connect server JAR, so the build adds it. Spark 4.x ones do, and are used as is.
 
 The tests themselves are in `modules/test-definitions` (`SparkConnectReplTests`).
