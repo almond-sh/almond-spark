@@ -244,17 +244,22 @@ class SparkConnectReplTests(
 
     // Pins down what the Connect session does with sparkContext: up to Spark 3.5 it simply isn't
     // there, from Spark 4 on it is declared on the abstract SparkSession of spark-sql-api and
-    // throws.
+    // throws a SparkUnsupportedOperationException.
     test("no SparkContext") {
-      val expected =
-        if (clientSparkVersion.split('.').head.toInt >= 4) "error: "
-        else "error: value sparkContext is not a member"
-      sparkSession(
-        s"""
-            @ val sc = spark.sparkContext
-            $expected
+      if (clientSparkVersion.split('.').head.toInt >= 4)
+        sparkSession(
+          """
+            @ val exceptionClass = scala.util.Try(spark.sparkContext).failed.get.getClass.getName
+            exceptionClass: String = "org.apache.spark.SparkUnsupportedOperationException"
         """
-      )
+        )
+      else
+        sparkSession(
+          """
+            @ val sc = spark.sparkContext
+            error: value sparkContext is not a member
+        """
+        )
     }
 
   }
