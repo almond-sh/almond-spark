@@ -13,7 +13,7 @@ object ClassPathTests extends TestSuite {
         os.write(dir / "c.txt", "")
         os.makeDir(dir / "sub")
 
-        val jars = Set(dir / "a.jar", dir / "b.JAR")
+        val jars = Set(dir / "a.jar", dir / "b.JAR").map(_.toNIO)
 
         val viaStar = AmmoniteSparkSessionBuilder.expandClassPathEntry(s"$dir/*")
         assert(viaStar.toSet == jars)
@@ -22,7 +22,7 @@ object ClassPathTests extends TestSuite {
         assert(viaStarJar.toSet == jars)
 
         val single = AmmoniteSparkSessionBuilder.expandClassPathEntry(s"$dir/c.txt")
-        assert(single == Seq(dir / "c.txt"))
+        assert(single == Seq((dir / "c.txt").toNIO))
 
         val missing = AmmoniteSparkSessionBuilder.expandClassPathEntry(s"$dir/nope/*.jar")
         assert(missing.isEmpty)
