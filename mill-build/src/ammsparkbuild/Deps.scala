@@ -10,6 +10,25 @@ object Deps {
   def ammoniteReplApi  = mvn"sh.almond.ammonite::ammonite-repl-api:${Versions.ammonite}"
   def ammoniteRepl     = mvn"sh.almond.ammonite::ammonite-repl:${Versions.ammonite}"
 
+  /** All the modules of the Ammonite and Almond snapshots we get, including those we only depend on
+    * transitively, pinned to the snapshot builds we use (see [[Snapshots]])
+    */
+  def snapshotModules =
+    Seq(
+      "ammonite",
+      "ammonite-compiler",
+      "ammonite-repl",
+      "ammonite-repl-api",
+      "ammonite-terminal",
+      "ammonite-util"
+    ).map(name => mvn"sh.almond.ammonite::$name:${Versions.ammonite}") ++
+      Seq(
+        mvn"sh.almond.ammonite::ammonite-debugger:${Versions.ammoniteDebugger}",
+        mvn"sh.almond.ammonite::ammonite-directives:${Versions.ammoniteDirectives}",
+        almondApi,
+        scalaKernelApi
+      )
+
   def classPathUtil = mvn"io.get-coursier::class-path-util:0.1.4"
   def jsoniterScalaCore =
     mvn"com.github.plokhotnyuk.jsoniter-scala::jsoniter-scala-core:${Versions.jsoniterScala}"
