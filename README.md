@@ -326,7 +326,13 @@ The [Spark on Kubernetes documentation](https://spark.apache.org/docs/latest/run
 
 ### Getting `org.apache.spark.sql.AnalysisException` when calling `.toDS`
 
-Add `org.apache.spark.sql.catalyst.encoders.OuterScopes.addOuterScope(this)` on the same lines as those where you define case classes involved, like
+Since Spark 3.0, this shouldn't happen with case classes defined at the prompt: Spark recognizes
+the classes Ammonite generates for each command (`ammonite.$sess.cmd…`), and finds the instance
+enclosing them by itself. Case classes defined elsewhere, such as in a predef or a script, aren't
+recognized that way. (Nor are the ones defined in Almond `0.14.0-RC8` to `0.14.0-RC14`, which
+named its commands `cell…` rather than `cmd…`.)
+
+For those, add `org.apache.spark.sql.catalyst.encoders.OuterScopes.addOuterScope(this)` on the same lines as those where you define case classes involved, like
 ```scala
 @ import spark.implicits._
 import spark.implicits._
@@ -337,8 +343,6 @@ defined class Foo
 @ val ds = List(Foo("Alice", 42), Foo("Bob", 43)).toDS
 ds: Dataset[Foo] = [id: string, value: int]
 ```
-
-This shouldn't be needed with recent versions: the example above works without it with ammonite-spark `0.14.0-RC8`, Spark `3.5.8` and Scala 2.13.
 
 ## Compatibility
 

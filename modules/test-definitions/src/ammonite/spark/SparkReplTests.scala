@@ -249,13 +249,12 @@ class SparkReplTests(
 
     test("SPARK-2576 importing implicits") {
       val fieldNamePart = if (is212) "" else "value = "
-      // FIXME The addOuterScope should be automatically added. (Tweak CodeClassWrapper for that?)
       sparkSession(
         s"""
             @ import spark.implicits._
             import spark.implicits._
 
-            @ org.apache.spark.sql.catalyst.encoders.OuterScopes.addOuterScope(this); case class TestCaseClass(value: Int)
+            @ case class TestCaseClass(value: Int)
             defined class TestCaseClass
 
             @ val res = sc.parallelize(1 to 10).map(x => TestCaseClass(x)).toDF().collect()
