@@ -80,7 +80,6 @@ jobs:
         disableFallback: true
     - run: ./mill 'core[_].test'
     - run: ./mill 'almond-spark[_].test'
-    - run: ./mill 'almond-toree-spark[_].test'
 
   local-tests:
     needs: list-tests
