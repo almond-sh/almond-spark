@@ -10,7 +10,7 @@ So the Connect support lives in its own module (`modules/connect`) and artifact 
 
 ## Which client version
 
-`spark-connect-client-jvm` is a compile-time only dependency of `ammonite-spark-connect`: users load the client version of their choice in the session themselves, with ``import $ivy.`org.apache.spark::spark-connect-client-jvm:…` ``.
+`spark-connect-client-jvm` is a compile-time only dependency of `ammonite-spark-connect`: users load the client version of their choice in the session themselves, with `//> using dep org.apache.spark::spark-connect-client-jvm:…`.
 
 The module is compiled against the *oldest* client it supports, 3.5.1 (`Versions.sparkConnectClient` in the build), so that it can't rely on something only newer clients have. That version isn't updated by Scala Steward. 3.5.1 rather than 3.5.0, because the 3.5.0 client on Maven Central references shaded protobuf classes that no artifact of its dependency tree ships, and can't be used from Maven at all. The 3.4 client is not supported: it has no `ClassFinder`, so there's no way to run classes compiled at the prompt with it.
 
@@ -40,7 +40,7 @@ The Connect client asks the `ClassFinder`s registered on the session for classes
 
 Unless `.sendJars(false)` is called, `getOrCreate()` uploads JARs to the server as artifacts, so that the code of dependencies can run in UDFs:
 
-- the JARs already loaded when the session is created: both those added at the prompt (with `import $ivy` or `interp.load.cp`) and those Ammonite itself was started with. The code generated for each command calls Ammonite's runtime (pprint in particular), and the server needs those classes to deserialize UDF closures.
+- the JARs already loaded when the session is created: both those added at the prompt (with `//> using dep …` or `interp.load.cp`) and those Ammonite itself was started with. The code generated for each command calls Ammonite's runtime (pprint in particular), and the server needs those classes to deserialize UDF closures.
 - the JARs loaded afterwards, through a class path hook on the current frame.
 
 Left out are the JARs of `spark-connect-client-jvm` and its dependencies (the server has its own Spark), JDK JARs, source JARs (unless `.sendSourceJars(true)`), and anything excluded by `.ignoreJars(…)` or `.keepJars(…)`. The client JARs are found by resolving `spark-connect-client-jvm` with the version loaded in the session, using the session's repositories and resolution hooks, and comparing paths once symbolic links are resolved. If that resolution fails, or the client version can't be determined, the class path of the class loader of the client is used instead, with a warning.
