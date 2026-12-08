@@ -6,7 +6,6 @@ object Versions {
 
   def scala = Seq(scala213, scala212)
 
-  def almond        = "0.15.0"
   def jsoniterScala = "2.13.5"
   // ammonite-spark-connect only depends on the Connect client at compile time, users bring their
   // own. So it's compiled against the oldest client it supports, rather than the latest one, not
@@ -14,13 +13,15 @@ object Versions {
   // SparkVersions.sparkConnectVersions), and 3.4 has no ClassFinder. Ignored by Scala Steward.
   def sparkConnectClient = "3.5.1"
 
-  // Timestamped snapshot of the Almond fork of Ammonite (https://github.com/almond-sh/Ammonite),
-  // from https://central.sonatype.com/repository/maven-snapshots (see AmmoniteSnapshots)
+  // Snapshot of the Almond fork of Ammonite (https://github.com/almond-sh/Ammonite), pinned to
+  // a specific build of it: a timestamped version, rather than 3.1.1-SNAPSHOT that resolves to
+  // whatever was last published (see Snapshots)
   def ammonite = "3.1.1-20261204.141136-43"
-  // Build numbers of timestamped snapshots are counted per module, so these modules, published
-  // along with the others in the snapshot above, have a different one
-  def ammoniteBuildNumbers = Map(
-    "ammonite-debugger"   -> 6,
-    "ammonite-directives" -> 10
-  )
+  // Same snapshot build as ammonite above, but snapshot build numbers are counted per module,
+  // and these modules were added to the fork later than the others
+  def ammoniteDebugger   = "3.1.1-20261204.141136-6"
+  def ammoniteDirectives = "3.1.1-20261204.141136-10"
+
+  // Snapshot of Almond, pinned to a specific build too
+  def almond = "0.15.1-20261207.222901-158"
 }

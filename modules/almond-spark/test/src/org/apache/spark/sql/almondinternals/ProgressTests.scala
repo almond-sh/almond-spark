@@ -15,9 +15,10 @@ object ProgressTests extends TestSuite {
     def display(displayData: DisplayData): Unit = synchronized(displayed += displayData)
     def updateDisplay(displayData: DisplayData): Unit =
       synchronized(displayed += displayData)
-    def addPayload(payload: String): Unit = ()
-    def canOutput(): Boolean              = true
-    def messageIdOpt: Option[String]      = None
+    def addPayload(payload: String): Unit            = ()
+    def clearOutput(waitForNewOutput: Boolean): Unit = ()
+    def canOutput(): Boolean                         = true
+    def messageIdOpt: Option[String]                 = None
     def lastHtml: String =
       synchronized(displayed.last.data(DisplayData.ContentType.html))
   }
