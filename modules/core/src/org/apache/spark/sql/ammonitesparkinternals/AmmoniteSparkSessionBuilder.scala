@@ -1030,7 +1030,7 @@ class AmmoniteSparkSessionBuilder(implicit
     if (disableProgressBars0)
       AmmoniteSparkSessionBuilder.disableProgressBars(session.sparkContext)
 
-    // Send JARs added later on in the session (via import $ivy, interp.load.cp, …) to Spark
+    // Send JARs added later on in the session (via //> using dep, interp.load.cp, …) to Spark
     if (sendSparkJars0)
       for (api <- Option(replApi))
         api.sess.frames.head.addHook {

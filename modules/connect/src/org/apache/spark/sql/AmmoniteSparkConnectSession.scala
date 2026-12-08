@@ -12,8 +12,8 @@ object AmmoniteSparkConnectSession {
     * Example
     * {{{
     *
-    *   @ import $ivy.`org.apache.spark::spark-connect-client-jvm:3.5.9`
-    *   @ import $ivy.`sh.almond::ammonite-spark-connect:0.14.0`
+    *   @ //> using dep org.apache.spark::spark-connect-client-jvm:3.5.9
+    *   @ //> using dep sh.almond::ammonite-spark-connect:0.14.0
     *   @ import org.apache.spark.sql._
     *
     *   @ val spark = AmmoniteSparkConnectSession.builder().remote("sc://localhost:15002").getOrCreate()

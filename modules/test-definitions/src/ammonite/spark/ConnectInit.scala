@@ -17,9 +17,9 @@ object ConnectInit {
     conf: Seq[(String, String)]
   ): String =
     s"""
-            @ import $$ivy.`org.apache.spark::spark-connect-client-jvm:$clientSparkVersion`
+            @ //> using dep org.apache.spark::spark-connect-client-jvm:$clientSparkVersion
 
-            @ import $$ivy.`sh.almond::ammonite-spark-connect:$version`
+            @ //> using dep sh.almond::ammonite-spark-connect:$version
 
             @ import org.apache.spark.sql._
 

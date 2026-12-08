@@ -561,7 +561,7 @@ class SparkReplTests(
       if (scala.util.Properties.versionNumberString.startsWith("2.12."))
         sparkSession(
           """
-              @ import $ivy.`com.twitter::algebird-spark:0.13.5`
+              @ //> using dep com.twitter::algebird-spark:0.13.5
 
               @ import com.twitter.algebird.Semigroup
               import com.twitter.algebird.Semigroup

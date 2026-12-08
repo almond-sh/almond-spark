@@ -11,8 +11,8 @@ object AmmoniteSparkSession {
     * Example
     * {{{
     *
-    *   @ import $ivy.`org.apache.spark::spark-sql:2.2.1`
-    *   @ import $ivy.`sh.almond::ammonite-spark:0.1.0-SNAPSHOT`
+    *   @ //> using dep org.apache.spark::spark-sql:2.2.1
+    *   @ //> using dep sh.almond::ammonite-spark:0.1.0-SNAPSHOT
     *   @ import org.apache.spark.sql._
     *
     *   @ val spark = AmmoniteSparkSession.builder().appName("test-ammonite").getOrCreate()
@@ -38,13 +38,13 @@ object AmmoniteSparkSession {
     * Example
     * {{{
     *
-    *   @ import $ivy.`org.apache.spark::spark-sql:2.2.1`
-    *   @ import $ivy.`sh.almond::ammonite-spark:0.1.0-SNAPSHOT`
+    *   @ //> using dep org.apache.spark::spark-sql:2.2.1
+    *   @ //> using dep sh.almond::ammonite-spark:0.1.0-SNAPSHOT
     *   @ import org.apache.spark.sql._
     *
     *   @ val spark = AmmoniteSparkSession.builder().appName("test-ammonite").getOrCreate()
     *
-    *   @ import $ivy.`com.twitter::algebird-spark:0.13.0`
+    *   @ //> using dep com.twitter::algebird-spark:0.13.0
     *
     *   @ AmmoniteSparkSession.sync()
     *

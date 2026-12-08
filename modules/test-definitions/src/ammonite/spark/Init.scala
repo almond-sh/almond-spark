@@ -41,6 +41,14 @@ object Init {
         )
       }
 
+  /** Dependencies to load in the session, via `//> using dep` directives */
+  private def deps(sparkVersion: String, loadSparkSql: Boolean): Seq[String] = {
+    val sparkSqlDep =
+      if (loadSparkSql) Seq(s"org.apache.spark::spark-sql:$sparkVersion")
+      else Nil
+    sparkSqlDep :+ s"sh.almond::ammonite-spark:$version"
+  }
+
   def init(
     master: String,
     sparkVersion: String,
@@ -49,16 +57,13 @@ object Init {
     loadSparkSql: Boolean = true
   ): String = {
 
-    val optionalSparkSqlImport =
-      if (loadSparkSql)
-        Some(s"import $$ivy.`org.apache.spark::spark-sql:$sparkVersion`")
-      else
-        None
+    // One directive per REPL command, like users would type them
+    val usingDirectives = deps(sparkVersion, loadSparkSql)
+      .map(dep => s"@ //> using dep $dep")
+      .mkString("\n\n            ")
 
     s"""
-            @ ${optionalSparkSqlImport.fold("")(
-        _ + "; "
-      )}import $$ivy.`sh.almond::ammonite-spark:$version`
+            $usingDirectives
 
             @ import org.apache.spark.sql._
 
@@ -84,14 +89,11 @@ object Init {
   /** Loads Spark and ammonite-spark, from code meant to be run as a script (no `@` prompts) */
   def scriptImports(sparkVersion: String, loadSparkSql: Boolean = true): String = {
 
-    val optionalSparkSqlImport =
-      if (loadSparkSql)
-        Some(s"import $$ivy.`org.apache.spark::spark-sql:$sparkVersion`")
-      else
-        None
+    val usingDirectives = deps(sparkVersion, loadSparkSql)
+      .map(dep => s"//> using dep $dep\n")
+      .mkString
 
-    s"""${optionalSparkSqlImport.fold("")(_ + "; ")}
-       |import $$ivy.`sh.almond::ammonite-spark:$version`
+    s"""$usingDirectives
        |import org.apache.spark.sql._
        |""".stripMargin
   }
