@@ -601,6 +601,40 @@ class SparkReplTests(
         )
     }
 
+    test("interrupting cancels running jobs") {
+      // Ctrl-C in the REPL stops the thread running user code, then runs the post-interrupt
+      // hooks. Here, the job runs in the background, and we run the hooks ourselves.
+      // The tasks wait for the job to be cancelled (or for 2 minutes at most), so that the
+      // job is still running when we cancel it.
+      sparkSession(
+        """
+            @ import scala.concurrent.{Await, Future}, scala.concurrent.duration.DurationInt
+
+            @ val job = Future {
+            @   sc.parallelize(1 to 4, 4).map { n =>
+            @     val ctx = org.apache.spark.TaskContext.get()
+            @     val deadline = System.currentTimeMillis() + 120000L
+            @     while (!ctx.isInterrupted() && System.currentTimeMillis() < deadline)
+            @       Thread.sleep(100L)
+            @     n
+            @   }.count()
+            @ }(scala.concurrent.ExecutionContext.global)
+
+            @ val waitDeadline = System.currentTimeMillis() + 60000L
+
+            @ while (sc.statusTracker.getActiveJobIds().isEmpty && !job.isCompleted && System.currentTimeMillis() < waitDeadline)
+            @   Thread.sleep(10L)
+
+            @ interp.postInterruptHooks.foreach(_())
+
+            @ val error = scala.util.Try(Await.result(job, 60.seconds)).failed.toOption.map(_.getMessage)
+
+            @ val cancelled = error.exists(_.contains("cancellation of all jobs"))
+            cancelled: Boolean = true
+         """
+      )
+    }
+
   }
 
 }

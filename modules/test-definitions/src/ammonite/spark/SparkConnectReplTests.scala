@@ -262,6 +262,39 @@ class SparkConnectReplTests(
         )
     }
 
+    test("interrupting interrupts running operations") {
+      // Ctrl-C in the REPL stops the thread running user code, then runs the post-interrupt
+      // hooks. Here, the query runs in the background, and we run the hooks ourselves - several
+      // times, as we can't tell from the client when the server started running the query.
+      sparkSession(
+        """
+            @ import org.apache.spark.sql.functions._
+            import org.apache.spark.sql.functions._
+
+            @ import scala.concurrent.{Await, Future}, scala.concurrent.duration.DurationInt
+
+            @ def slow = udf { (x: Long) => Thread.sleep(120000L); x }
+            defined function slow
+
+            @ val job = Future {
+            @   spark.range(0, 4, 1, 4).select(slow(col("id"))).collect()
+            @ }(scala.concurrent.ExecutionContext.global)
+
+            @ val deadline = System.currentTimeMillis() + 60000L
+
+            @ while (!job.isCompleted && System.currentTimeMillis() < deadline) {
+            @   interp.postInterruptHooks.foreach(_())
+            @   Thread.sleep(500L)
+            @ }
+
+            @ val error = scala.util.Try(Await.result(job, 10.seconds)).failed.toOption.map(_.getMessage)
+
+            @ val interrupted = error.exists(_.contains("OPERATION_CANCELED"))
+            interrupted: Boolean = true
+        """
+      )
+    }
+
   }
 
 }

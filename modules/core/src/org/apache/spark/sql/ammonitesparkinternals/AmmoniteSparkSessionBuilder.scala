@@ -1028,12 +1028,22 @@ class AmmoniteSparkSessionBuilder(implicit
           throw e
       }
 
-    if (interpApi != null)
+    if (interpApi != null) {
       interpApi.beforeExitHooks += { v =>
         if (!session.sparkContext.isStopped)
           session.sparkContext.stop()
         v
       }
+
+      // Interrupting the code being run (Ctrl-C in the Ammonite REPL, interrupting a cell in
+      // Almond) stops the thread that waits for the Spark jobs it started, but not the jobs
+      // themselves. Like spark-shell upon Ctrl-C, we cancel them.
+      interpApi.postInterruptHooks += { () =>
+        val sc = session.sparkContext
+        if (!sc.isStopped && sc.statusTracker.getActiveJobIds().nonEmpty)
+          sc.cancelAllJobs()
+      }
+    }
 
     session.sparkContext.addSparkListener(
       new SparkListener {

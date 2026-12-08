@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Paths}
 
 import scala.collection.mutable
+import scala.util.control.NonFatal
 
 object AmmoniteSparkConnectSessionBuilder {
 
@@ -349,6 +350,18 @@ class AmmoniteSparkConnectSessionBuilder(implicit
         case _: Throwable =>
       }
       v
+    }
+
+    // Interrupting the code being run (Ctrl-C in the Ammonite REPL, interrupting a cell in
+    // Almond) stops the thread waiting for the results of the server, but not what the server
+    // runs. We interrupt that too.
+    interpApi.postInterruptHooks += { () =>
+      try session.interruptAll()
+      catch {
+        case NonFatal(_) =>
+        // the session might have been stopped since then, there's nothing to interrupt then
+      }
+      ()
     }
 
     session
