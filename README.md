@@ -332,7 +332,7 @@ enclosing them by itself. Case classes defined elsewhere, such as in a predef or
 recognized that way. (Nor are the ones defined in Almond `0.14.0-RC8` to `0.14.0-RC14`, which
 named its commands `cell…` rather than `cmd…`.)
 
-For those, add `org.apache.spark.sql.catalyst.encoders.OuterScopes.addOuterScope(this)` on the same lines as those where you define case classes involved, like
+For those, and with Spark 2.x, add `org.apache.spark.sql.catalyst.encoders.OuterScopes.addOuterScope(this)` on the same lines as those where you define case classes involved, like
 ```scala
 @ import spark.implicits._
 import spark.implicits._
