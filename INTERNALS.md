@@ -21,7 +21,7 @@ The code entered by the user during the session is compiled and results in extra
 
 ## `AmmoniteSparkSession` vs `SparkSession`
 
-See the [README](README.md#ammonitesparksession-vs-sparksession) for what `AmmoniteSparkSession.builder()` does on top of `SparkSession.builder()`.
+See the [README](README.md#notebooksparksession-vs-sparksession) for what `NotebookSparkSession.builder()` / `AmmoniteSparkSession.builder()` does on top of `SparkSession.builder()`.
 
 ## What about Spark Connect?
 
