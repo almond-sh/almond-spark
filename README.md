@@ -11,8 +11,7 @@ It is published as several modules, under the `sh.almond` organization:
 | Module | Use from | Entry point |
 |--------|----------|-------------|
 | `ammonite-spark` | [Ammonite](https://github.com/com-lihaoyi/Ammonite) (or the [Almond fork](https://github.com/almond-sh/Ammonite)) | `AmmoniteSparkSession.builder()` |
-| `almond-spark` | [Almond](https://github.com/almond-sh/almond) notebooks | `NotebookSparkSession.builder()` |
-| `almond-toree-spark` | Almond, with its [Toree](https://toree.apache.org) compatibility mode | `%%sql` / `%%sparksql` cell magics |
+| `almond-spark` | [Almond](https://github.com/almond-sh/almond) notebooks | `NotebookSparkSession.builder()`, and `%%sql` / `%%sparksql` cell magics in Almond's [Toree](https://toree.apache.org) compatibility mode |
 
 The rest of this README is mostly written for Ammonite, but applies to Almond too. See [Using from Almond](#using-from-almond) for the differences.
 
@@ -25,6 +24,7 @@ The rest of this README is mostly written for Ammonite, but applies to Almond to
    1. [Syncing dependencies](#syncing-dependencies)
 3. [Using from Almond](#using-from-almond)
    1. [Displaying DataFrames as HTML tables](#displaying-dataframes-as-html-tables)
+   2. [Toree `%%sql` cell magics](#toree-sql-cell-magics)
 4. [Using with standalone cluster](#using-with-standalone-cluster)
 5. [Using with YARN cluster](#using-with-yarn-cluster)
 6. [Using a provided Spark distribution](#using-a-provided-spark-distribution)
@@ -140,7 +140,17 @@ df.render(limit = 20) // HTML table of the first 20 rows
 `render` returns an `almond.display.Html`, which is displayed as the cell output when it is the last expression of a cell. To display it from elsewhere in a cell, call `.display()` on it. For a typed `Dataset[T]`, call `.toDF` first (`ds.toDF.render()`).
 Only the first rows are fetched (via `Dataset#take`), and cell values are HTML-escaped.
 
-The `%%sql` / `%%sparksql` cell magics of `almond-toree-spark` display their results in the same way.
+The [`%%sql` / `%%sparksql` cell magics](#toree-sql-cell-magics) display their results in the same way.
+
+### Toree `%%sql` cell magics
+
+When Almond runs in its [Toree](https://toree.apache.org) compatibility mode, `almond-spark` can handle the `%%sql` and `%%sparksql` cell magics of Toree. Enable them with
+```scala
+almond.spark.ToreeSql.setup()
+```
+A cell starting with `%%sql` (or `%%sparksql`) then runs the rest of its content with `spark.sql(…)`, and displays the first rows of the result as an HTML table. `spark` must be a `SparkSession` in scope. Change the number of rows displayed (10 by default) with `almond.spark.ToreeSql.sqlLimit = 20`.
+
+These magics used to be in a separate `almond-toree-spark` module, which isn't published anymore. Load `almond-spark` instead.
 
 ## Using with standalone cluster
 
