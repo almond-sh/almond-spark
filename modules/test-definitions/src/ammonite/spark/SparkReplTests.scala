@@ -625,7 +625,7 @@ class SparkReplTests(
             @ while (sc.statusTracker.getActiveJobIds().isEmpty && !job.isCompleted && System.currentTimeMillis() < waitDeadline)
             @   Thread.sleep(10L)
 
-            @ interp.postInterruptHooks.foreach(_())
+            @ interp.postInterruptHooks().foreach(_._2())
 
             @ val error = scala.util.Try(Await.result(job, 60.seconds)).failed.toOption.map(_.getMessage)
 

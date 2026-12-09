@@ -283,7 +283,7 @@ class SparkConnectReplTests(
             @ val deadline = System.currentTimeMillis() + 60000L
 
             @ while (!job.isCompleted && System.currentTimeMillis() < deadline) {
-            @   interp.postInterruptHooks.foreach(_())
+            @   interp.postInterruptHooks().foreach(_._2())
             @   Thread.sleep(500L)
             @ }
 

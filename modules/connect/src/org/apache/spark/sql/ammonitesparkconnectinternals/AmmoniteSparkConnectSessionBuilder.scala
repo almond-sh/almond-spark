@@ -354,15 +354,18 @@ class AmmoniteSparkConnectSessionBuilder(implicit
 
     // Interrupting the code being run (Ctrl-C in the Ammonite REPL, interrupting a cell in
     // Almond) stops the thread waiting for the results of the server, but not what the server
-    // runs. We interrupt that too.
-    interpApi.postInterruptHooks += { () =>
-      try session.interruptAll()
-      catch {
-        case NonFatal(_) =>
-        // the session might have been stopped since then, there's nothing to interrupt then
+    // runs. We interrupt that too. Several sessions can be alive at once, each gets its own hook.
+    interpApi.addPostInterruptHook(
+      s"ammonite-spark-connect-interrupt-${java.util.UUID.randomUUID()}",
+      { () =>
+        try session.interruptAll()
+        catch {
+          case NonFatal(_) =>
+          // the session might have been stopped since then, there's nothing to interrupt then
+        }
+        ()
       }
-      ()
-    }
+    )
 
     session
   }
