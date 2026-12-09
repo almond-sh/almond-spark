@@ -1,10 +1,14 @@
 # almond-spark
 
-Run [Apache Spark](https://spark.apache.org/) from [Almond](https://almond.sh) notebooks (and from the [Almond fork of Ammonite](https://github.com/almond-sh/Ammonite)).
+[![CI](https://github.com/almond-sh/almond-spark/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/almond-sh/almond-spark/actions/workflows/ci.yml?query=branch%3Amain)
+[![Maven Central](https://img.shields.io/maven-central/v/sh.almond/almond-spark_2.13?label=Maven%20Central)](https://central.sonatype.com/artifact/sh.almond/almond-spark_2.13)
+[![Scala 2.12 | 2.13](https://img.shields.io/badge/Scala-2.12%20%7C%202.13-dc322f?logo=scala&logoColor=white)](#compatibility)
+[![Apache Spark 2.4 | 3.x | 4.x](https://img.shields.io/badge/Apache%20Spark-2.4%20%7C%203.x%20%7C%204.x-e25a1c?logo=apachespark&logoColor=white)](#compatibility)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
 
-[![Build Status](https://github.com/almond-sh/almond-spark/actions/workflows/ci.yml/badge.svg)](https://github.com/almond-sh/almond-spark/actions/workflows/ci.yml?query=branch%3Amain)
+Run [Apache Spark](https://spark.apache.org/) interactively from [Almond](https://almond.sh) Jupyter notebooks — and from the [Almond fork of Ammonite](https://github.com/almond-sh/Ammonite) (which replaces the discontinued upstream `com-lihaoyi/Ammonite`).
 
-*almond-spark* lets you create `SparkSession`s from [Almond](https://almond.sh) Jupyter notebooks (or from the [Almond fork of Ammonite](https://github.com/almond-sh/Ammonite), which replaces the discontinued upstream `com-lihaoyi/Ammonite`). It passes the notebook's compiled cell classes, loaded dependencies, and configuration to Spark, and adds notebook-friendly features such as live stage progress bars, Spark UI links, HTML DataFrame tables, SQL cell magics, and log streaming — letting you drive Spark interactively just as you would from a [spark-shell](https://spark.apache.org/docs/latest/quick-start.html#interactive-analysis-with-the-spark-shell).
+*almond-spark* passes compiled notebook cell classes, dynamically loaded dependencies, and configuration to a `SparkSession`, and adds notebook-friendly features such as live stage progress bars, Spark UI links, HTML DataFrame tables, SQL cell magics, job cancellation on cell interrupt, and log streaming — letting you drive Spark just as you would from a [spark-shell](https://spark.apache.org/docs/latest/quick-start.html#interactive-analysis-with-the-spark-shell).
 
 It is published as several modules under the `sh.almond` organization:
 
@@ -16,32 +20,35 @@ It is published as several modules under the `sh.almond` organization:
 
 The sections below focus on Almond notebooks. See [Using from Ammonite](#using-from-ammonite) at the end for standalone Ammonite REPL and script usage.
 
-## Table of contents
+<details>
+<summary><strong>Table of contents</strong></summary>
 
-1. [Quick start](#quick-start)
-2. [`NotebookSparkSession` vs `SparkSession`](#notebooksparksession-vs-sparksession)
-   1. [Progress bars](#progress-bars)
-   2. [Spark UI link](#spark-ui-link)
-   3. [Spark logs](#spark-logs)
-   4. [Syncing dependencies and filtering JARs](#syncing-dependencies-and-filtering-jars)
-3. [Displaying DataFrames as HTML tables](#displaying-dataframes-as-html-tables)
-4. [Toree `%%sql` cell magics](#toree-sql-cell-magics)
-5. [Cluster managers and Hive](#cluster-managers-and-hive)
-   1. [Standalone cluster](#standalone-cluster)
-   2. [YARN cluster](#yarn-cluster)
-   3. [Hive support](#hive-support)
-   4. [Kubernetes (experimental)](#kubernetes-experimental)
-6. [Using a provided Spark distribution](#using-a-provided-spark-distribution)
-   1. [How `SPARK_HOME` and `SPARK_DIST_CLASSPATH` are handled](#how-spark_home-and-spark_dist_classpath-are-handled)
-   2. [Loading `spark-defaults.conf`](#loading-spark-defaultsconf)
-7. [Using with Spark Connect](#using-with-spark-connect) (experimental)
-8. [Troubleshooting](#troubleshooting)
-9. [Compatibility](#compatibility)
-10. [Using from Ammonite](#using-from-ammonite)
-    1. [Ammonite REPL](#ammonite-repl)
-    2. [Ammonite scripts](#ammonite-scripts)
-11. [Contributing](#contributing)
-12. [License](#license)
+- [Quick start](#quick-start)
+- [`NotebookSparkSession` vs `SparkSession`](#notebooksparksession-vs-sparksession)
+  - [Progress bars](#progress-bars)
+  - [Spark UI link](#spark-ui-link)
+  - [Spark logs](#spark-logs)
+  - [Syncing dependencies and filtering JARs](#syncing-dependencies-and-filtering-jars)
+- [Displaying DataFrames as HTML tables](#displaying-dataframes-as-html-tables)
+- [Toree `%%sql` cell magics](#toree-sql-cell-magics)
+- [Cluster managers and Hive](#cluster-managers-and-hive)
+  - [Standalone cluster](#standalone-cluster)
+  - [YARN cluster](#yarn-cluster)
+  - [Hive support](#hive-support)
+  - [Kubernetes (experimental)](#kubernetes-experimental)
+- [Using a provided Spark distribution](#using-a-provided-spark-distribution)
+  - [How `SPARK_HOME` and `SPARK_DIST_CLASSPATH` are handled](#how-spark_home-and-spark_dist_classpath-are-handled)
+  - [Loading `spark-defaults.conf`](#loading-spark-defaultsconf)
+- [Using with Spark Connect](#using-with-spark-connect) *(experimental)*
+- [Troubleshooting](#troubleshooting)
+- [Compatibility](#compatibility)
+- [Using from Ammonite](#using-from-ammonite)
+  - [Ammonite REPL](#ammonite-repl)
+  - [Ammonite scripts](#ammonite-scripts)
+- [Contributing](#contributing)
+- [License](#license)
+
+</details>
 
 ## Quick start
 
@@ -96,15 +103,16 @@ df.render()
 
 The builder returned by `NotebookSparkSession.builder()` extends `AmmoniteSparkSessionBuilder` (which extends `SparkSession.Builder`). On top of what `SparkSession.builder()` does, it:
 
-- displays a link to the **Spark UI** in cell output (and picks an available port starting from `4040` if `spark.ui.port` is not set)
-- displays live **stage progress bars** in cell outputs (and disables Spark's console progress bars)
-- streams **Spark logs** from the configured log4j / log4j2 log file (when present)
-- if master is `yarn`: loads `spark-yarn` and `hadoop-yarn-server-web-proxy` when not already on the classpath, sets `spark.yarn.jars` (unless already set), sets `spark.yarn.queue` from `SPARK_YARN_QUEUE` (if set), and adds the Hadoop/YARN configuration directory (`HADOOP_CONF_DIR`, `YARN_CONF_DIR`, or `/etc/hadoop/conf`) to the classpath if `core-site.xml` is not already there
-- if `"spark.sql.catalogImplementation"` is set to `"hive"` (e.g. via `.enableHiveSupport()`): loads `spark-hive` when not already on the classpath, and adds `HIVE_CONF_DIR` to the classpath if `hive-site.xml` is not already there
-- adds the JARs loaded in the session to `spark.jars` (appending to any user-specified `spark.jars`, excluding Spark modules, their transitive dependencies, and JDK JARs; handles JARs embedded in coursier `--standalone` / `--hybrid` Almond launchers, and automatically ships dependencies added later in the session)
-- exposes the classes compiled from notebook cells to Spark executors via `spark.repl.class.outputDir` (when the kernel is configured with an output directory) or via an embedded HTTP class server whose address is passed in `spark.repl.class.uri` (port configurable via `spark.repl.class.port`)
-- sets `spark.submit.deployMode` to `client`, picks up `SPARK_MASTER` as the default master, and loads config files referenced by `SPARK_CONF_DEFAULTS` / `SPARK_CONF_DEFAULTS_<major><minor>`
-- stops the `SparkSession` automatically when the kernel exits
+- **Spark UI link**: displays a link to the Spark UI in cell output (and picks an available port starting from `4040` if `spark.ui.port` is not set)
+- **Live stage progress bars**: displays stage progress bars in cell outputs (and disables Spark's console progress bars)
+- **Spark log streaming**: streams logs from the configured log4j / log4j2 log file (when present)
+- **YARN support**: when master is `yarn`, loads `spark-yarn` and `hadoop-yarn-server-web-proxy` when not already on the classpath, sets `spark.yarn.jars` (unless already set), sets `spark.yarn.queue` from `SPARK_YARN_QUEUE` (if set), and adds the Hadoop/YARN configuration directory (`HADOOP_CONF_DIR`, `YARN_CONF_DIR`, or `/etc/hadoop/conf`) to the classpath if `core-site.xml` is not already there
+- **Hive support**: when `"spark.sql.catalogImplementation"` is `"hive"` (e.g. via `.enableHiveSupport()`), loads `spark-hive` when not already on the classpath, and adds `HIVE_CONF_DIR` to the classpath if `hive-site.xml` is not already there
+- **Automatic JAR shipping**: adds the JARs loaded in the session to `spark.jars` (appending to any user-specified `spark.jars`, excluding Spark modules, their transitive dependencies, and JDK JARs; handles JARs embedded in coursier `--standalone` / `--hybrid` Almond launchers, and automatically ships dependencies added later in the session)
+- **REPL class serving**: exposes the classes compiled from notebook cells to Spark executors via `spark.repl.class.outputDir` (when the kernel is configured with an output directory) or via an embedded HTTP class server whose address is passed in `spark.repl.class.uri` (port configurable via `spark.repl.class.port`)
+- **Defaults and config files**: sets `spark.submit.deployMode` to `client`, picks up `SPARK_MASTER` as the default master, and loads config files referenced by `SPARK_CONF_DEFAULTS` / `SPARK_CONF_DEFAULTS_<major><minor>`
+- **Job cancellation on interrupt**: cancels running Spark jobs when a cell is interrupted in Almond (or on `Ctrl-C` in Ammonite), matching `spark-shell`
+- **Automatic cleanup**: stops the `SparkSession` automatically when the kernel exits
 
 See [INTERNALS.md](INTERNALS.md) for more details about how the driver and executor classpaths are computed.
 
@@ -358,9 +366,10 @@ The endpoint defaults to the `SPARK_REMOTE` environment variable if `.remote(…
 
 What `AmmoniteSparkConnectSession.builder()` does on top of the Connect client's `SparkSession.builder()`:
 
-- registers a class finder so that classes compiled in notebook cells are uploaded to the server as artifacts. Unlike the `AmmoniteClassFinder` of `spark-connect-client-jvm`, it only ever sends a given class once — the client asks its class finders for classes on *every* action and uploads whatever it gets back
-- uploads the JARs loaded in the session to the server, both those already present when the session is created and those added later with `//> using dep …` or `interp.load.cp`, so a dependency loaded mid-session can be used inside a UDF. The JARs of `spark-connect-client-jvm` itself are left out because the server has its own Spark. `.sendJars(false)`, `.ignoreJars(…)`, `.keepJars(…)`, and `.sendSourceJars(true)` control this
-- stops the session when the kernel exits
+- **Cell class upload**: registers a class finder so that classes compiled in notebook cells are uploaded to the server as artifacts. Unlike the `AmmoniteClassFinder` of `spark-connect-client-jvm`, it only ever sends a given class once — the client asks its class finders for classes on *every* action and uploads whatever it gets back
+- **Session JAR upload**: uploads the JARs loaded in the session to the server, both those already present when the session is created and those added later with `//> using dep …` or `interp.load.cp`, so a dependency loaded mid-session can be used inside a UDF. The JARs of `spark-connect-client-jvm` itself are left out because the server has its own Spark. `.sendJars(false)`, `.ignoreJars(…)`, `.keepJars(…)`, and `.sendSourceJars(true)` control this
+- **Operation interruption**: interrupts running server-side operations when a cell is interrupted in Almond (or on `Ctrl-C` in Ammonite)
+- **Automatic cleanup**: stops the session when the kernel exits
 
 Note that the RDD API is not available under Connect: there is no `SparkContext`, so `sc.parallelize`, accumulators, and broadcast variables have no equivalent. Use the `Dataset` / `DataFrame` API and UDFs instead.
 
@@ -385,45 +394,63 @@ val ds = List(Foo("Alice", 42), Foo("Bob", 43)).toDS
 
 ## Compatibility
 
-*almond-spark* relies on the APIs of Almond and Ammonite, which undergo non-backward-compatible changes from time to time. All modules (`almond-spark`, `ammonite-spark`, and `ammonite-spark-connect`) are published together under the same version. The table below lists which Almond and Ammonite versions each release is built against:
+### Spark, Scala, and Java
+
+| Apache Spark | Scala | Java | Modes |
+|--------------|-------|------|-------|
+| `4.x` (`4.0` – `4.2`) | `2.13` (`2.13.16+` / `.17+` / `.18+`) | `17+` | Classic & Spark Connect (`almond-spark` `0.16.0+`) |
+| `3.x` (`3.0` – `3.5`) | `2.12`, `2.13` | `8` / `11` (`17+` with `--add-opens`) | Classic; Spark Connect with client `3.5.1+` |
+| `2.4` | `2.12` | `8` | Classic only |
+
+### Almond and Ammonite releases
+
+*almond-spark* relies on the APIs of Almond and Ammonite, which undergo non-backward-compatible changes from time to time. All modules (`almond-spark`, `ammonite-spark`, and `ammonite-spark-connect`) are published together under the same version. The table below lists which Almond and Ammonite versions each release is built against (newest first):
 
 | almond-spark | almond | Ammonite |
 |--------------|--------|----------|
-| `0.1.2`, `0.1.3` | | `1.3.2` |
-| `0.2.0` | `0.2.0` | `1.5.0` |
-| `0.3.0` | `0.3.0` | `1.6.3` |
-| `0.4.0` | `0.4.0` | `1.6.5` |
-| `0.4.1` | `0.5.0` | `1.6.6` |
-| `0.4.2` | `0.5.0` | `1.6.7` |
-| `0.5.0` | `0.6.0` | `1.6.9-8-2a27ffe` |
-| `0.6.0`, `0.6.1` | `0.7.0`, `0.8.0` | `1.6.9-15-6720d42` |
-| `0.7.0` | `0.8.1` | `1.7.1` |
-| `0.7.1` | | `1.7.3-3-b95f921` |
-| `0.7.2` | `0.8.2`, `0.8.3` | `1.7.4` |
-| `0.8.0` | | `1.8.1` |
-| `0.9.0` | | `2.0.4` |
-| `0.10.0` | `0.10.0` | `2.1.4` |
-| `0.10.1` | `0.10.1` | `2.1.4` |
-| `0.11.0` | `0.11.0` | `2.3.8-36-1cce53f3` |
-| `0.12.0` | skipped | `2.3.8-122-9be39deb` |
-| `0.13.0` | `0.13.0` | `2.5.4-8-30448e49` |
-| `0.13.1` | `0.13.1` | `2.5.4-13-1ebd00a6` |
-| `0.13.2` | | `2.5.4-14-dc4c47bc` |
-| `0.13.3` | | `2.5.4-26-9cd15abe` |
-| `0.13.4` | | `2.5.5-11-626c15b0` |
-| `0.13.5` | `0.13.2`, `0.13.3` | `2.5.5-17-df243e14` |
-| `0.13.6` | `0.13.4`, `0.13.5` | `2.5.6` |
-| `0.13.7` | `0.13.6`, `0.13.7` | `3.0.0-M0-14-c12b6a59` |
-| `0.13.8` | `0.13.8` | `3.0.0-M0-17-e7a04255` |
-| `0.13.9` | `0.13.9` to `0.13.14` | `3.0.0-M0-17-e7a04255` |
-| `0.13.10`, `0.13.11` | | `3.0.0-M0-23-f664d7ef` |
-| `0.13.12` | `0.14.0-RC1` to `0.14.0-RC3` | `3.0.0-M0-23-f664d7ef` |
-| `0.14.0-RC8` | `0.14.0` to `0.14.1-11` | `3.0.0-M0-41-26a93d9c` (\*) |
 | `0.16.0` | `0.16.0` | `3.1.1` (\*\*) |
+| `0.14.0-RC8` | `0.14.0` to `0.14.1-11` | `3.0.0-M0-41-26a93d9c` (\*) |
+| `0.13.12` | `0.14.0-RC1` to `0.14.0-RC3` | `3.0.0-M0-23-f664d7ef` |
+| `0.13.10`, `0.13.11` | | `3.0.0-M0-23-f664d7ef` |
+| `0.13.9` | `0.13.9` to `0.13.14` | `3.0.0-M0-17-e7a04255` |
 
 (\*) Built against an earlier Almond fork of Ammonite (`sh.almond.tmp.ammonite`) rather than `com.lihaoyi` artifacts (and known to work with `3.0.0-M0-60-89836cd8`).
 
 (\*\*) Upstream [com-lihaoyi/Ammonite](https://github.com/com-lihaoyi/Ammonite) has been discontinued; since `0.16.0`, *almond-spark* builds against the maintained [Almond fork of Ammonite](https://github.com/almond-sh/Ammonite) (`sh.almond.ammonite`). `0.16.0` is also the first release supporting Spark 4.x.
+
+<details>
+<summary>Older releases (<code>0.1.2</code> – <code>0.13.8</code>)</summary>
+
+| almond-spark | almond | Ammonite |
+|--------------|--------|----------|
+| `0.13.8` | `0.13.8` | `3.0.0-M0-17-e7a04255` |
+| `0.13.7` | `0.13.6`, `0.13.7` | `3.0.0-M0-14-c12b6a59` |
+| `0.13.6` | `0.13.4`, `0.13.5` | `2.5.6` |
+| `0.13.5` | `0.13.2`, `0.13.3` | `2.5.5-17-df243e14` |
+| `0.13.4` | | `2.5.5-11-626c15b0` |
+| `0.13.3` | | `2.5.4-26-9cd15abe` |
+| `0.13.2` | | `2.5.4-14-dc4c47bc` |
+| `0.13.1` | `0.13.1` | `2.5.4-13-1ebd00a6` |
+| `0.13.0` | `0.13.0` | `2.5.4-8-30448e49` |
+| `0.12.0` | skipped | `2.3.8-122-9be39deb` |
+| `0.11.0` | `0.11.0` | `2.3.8-36-1cce53f3` |
+| `0.10.1` | `0.10.1` | `2.1.4` |
+| `0.10.0` | `0.10.0` | `2.1.4` |
+| `0.9.0` | | `2.0.4` |
+| `0.8.0` | | `1.8.1` |
+| `0.7.2` | `0.8.2`, `0.8.3` | `1.7.4` |
+| `0.7.1` | | `1.7.3-3-b95f921` |
+| `0.7.0` | `0.8.1` | `1.7.1` |
+| `0.6.0`, `0.6.1` | `0.7.0`, `0.8.0` | `1.6.9-15-6720d42` |
+| `0.5.0` | `0.6.0` | `1.6.9-8-2a27ffe` |
+| `0.4.2` | `0.5.0` | `1.6.7` |
+| `0.4.1` | `0.5.0` | `1.6.6` |
+| `0.4.0` | `0.4.0` | `1.6.5` |
+| `0.3.0` | `0.3.0` | `1.6.3` |
+| `0.2.0` | `0.2.0` | `1.5.0` |
+| `0.1.2`, `0.1.3` | | `1.3.2` |
+
+</details>
 
 The `almond` column lists the Almond versions that depend on each `almond-spark` version. See the [releases page](https://github.com/almond-sh/almond-spark/releases) for all versions.
 
@@ -440,17 +467,17 @@ Start Ammonite with `--class-based`, using Scala 2.12 or 2.13. The `--tmp-output
 
 Launch the [Almond fork of Ammonite](https://github.com/almond-sh/Ammonite) with [coursier](https://github.com/coursier/coursier) (Spark 4.x needs `--jvm 17` or later; use `--jvm 11` instead for Spark 3.x):
 
-```
-$ cs launch --jvm 17 --scala 2.13.18 \
-    sh.almond.ammonite::ammonite:3.1.1 \
-    sh.almond.ammonite::ammonite-compiler:3.1.1 \
-    -- --class-based --tmp-output-directory
+```bash
+cs launch --jvm 17 --scala 2.13.18 \
+  sh.almond.ammonite::ammonite:3.1.1 \
+  sh.almond.ammonite::ammonite-compiler:3.1.1 \
+  -- --class-based --tmp-output-directory
 ```
 
 Or if you have a launcher installed (for example via `cs bootstrap`), run:
 
-```
-$ amm --class-based --tmp-output-directory
+```bash
+amm --class-based --tmp-output-directory
 ```
 
 *(Note: `//> using dep …` directives in Ammonite require `3.1.1+` from the Almond fork; on earlier versions, use ``import $ivy.`…` `` instead. `ammonite-spark` `0.16.0` requires `sh.almond.ammonite` `3.1.1`; see the [compatibility table](#compatibility) for the Ammonite version of earlier releases.)*
@@ -505,17 +532,21 @@ In scripts, Ammonite does not notify *almond-spark* when new dependencies are lo
 
 *almond-spark* is built with [Mill](https://mill-build.org). Compile all modules with:
 
-```
-$ ./mill __.compile
+```bash
+./mill __.compile
 ```
 
 and publish them locally (to `~/.ivy2/local`), to try them from Almond or Ammonite, with:
 
-```
-$ ./mill __.publishLocal
+```bash
+./mill __.publishLocal
 ```
 
-See [TESTS.md](TESTS.md) for how to run the tests (locally or against standalone, YARN, Kubernetes, and Spark Connect setups), and [INTERNALS.md](INTERNALS.md) for how the driver and executor classpaths are handled.
+Further documentation in this repository:
+
+- [TESTS.md](TESTS.md) — running the test suites (local, standalone, YARN, Kubernetes, and Spark Connect)
+- [INTERNALS.md](INTERNALS.md) — how driver and executor classpaths and REPL class serving work
+- [CONNECT.md](CONNECT.md) — Spark Connect architecture and version compatibility notes
 
 ## License
 
