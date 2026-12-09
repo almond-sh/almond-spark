@@ -65,7 +65,29 @@ The examples in this README use Spark 4.2 (supported since `almond-spark` `0.16.
 Pick the `almond-spark` version matching your Almond version (`0.16.0` for Almond `0.16.0`; see the [compatibility table](#compatibility)), and see the [Almond Spark documentation](https://almond.sh/docs/usage-spark) for kernel installation details.
 
 > [!NOTE]
-> Spark 3.x fails on Java 17 or later unless extra `--add-opens` JVM options are passed to the Almond kernel (`spark-submit` adds them itself), so prefer Java 8 or 11 with Spark 3.x (or add the `--add-opens` options to your kernel's `kernel.json`). Spark 2.4 requires Scala 2.12.
+> On Java 17 or later, **both Spark 3.x and Spark 4.x** access JDK internals that require `--add-opens` JVM options (`spark-submit` and `spark-shell` add them automatically, whereas Almond runs Spark inside the kernel JVM). With the newer Almond launcher, pass them in the first cell with `//> using javaOpt` or at install time with `--java-opt`; with the former launcher, pass them via `JDK_JAVA_OPTIONS` (e.g. via `--env` when installing the kernel or in `kernel.json`). Spark 2.4 requires Java 8 and Scala 2.12.
+
+<details>
+<summary>Required <code>--add-opens</code> options on Java 17+</summary>
+
+```scala
+//> using javaOpt "--add-opens=java.base/java.lang=ALL-UNNAMED"
+//> using javaOpt "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED"
+//> using javaOpt "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED"
+//> using javaOpt "--add-opens=java.base/java.io=ALL-UNNAMED"
+//> using javaOpt "--add-opens=java.base/java.net=ALL-UNNAMED"
+//> using javaOpt "--add-opens=java.base/java.nio=ALL-UNNAMED"
+//> using javaOpt "--add-opens=java.base/java.util=ALL-UNNAMED"
+//> using javaOpt "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED"
+//> using javaOpt "--add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED"
+//> using javaOpt "--add-opens=java.base/sun.nio.ch=ALL-UNNAMED"
+//> using javaOpt "--add-opens=java.base/sun.nio.cs=ALL-UNNAMED"
+//> using javaOpt "--add-opens=java.base/sun.security.action=ALL-UNNAMED"
+//> using javaOpt "--add-opens=java.base/sun.util.calendar=ALL-UNNAMED"
+//> using javaOpt "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED"
+```
+
+</details>
 
 Then create a `SparkSession` using `NotebookSparkSession.builder()` instead of `SparkSession.builder()`:
 
@@ -341,7 +363,7 @@ Setting `SPARK_HOME` (or `SPARK_CONF_DIR`) does *not* automatically load `$SPARK
 ## Using with Spark Connect
 
 > [!WARNING]
-> Spark Connect support is new and experimental. Its behavior may change in future releases, and some features may not work as expected yet. Please [report](https://github.com/almond-sh/almond-spark/issues) any issue you run into.
+> Spark Connect support is very new and experimental. Its behavior may change in future releases, and some features may not work as expected yet. Please [report](https://github.com/almond-sh/almond-spark/issues) any issue you run into.
 
 With [Spark Connect](https://spark.apache.org/docs/latest/spark-connect-overview.html) (Spark >= 3.5), the Almond kernel is no longer the Spark driver: it runs a thin gRPC client that talks to a remote server hosting the driver. Use `sh.almond::ammonite-spark-connect` rather than `sh.almond::almond-spark` in a notebook that has *no* classic `spark-sql` in it — the Connect client and classic Spark cannot share a classpath, as they define conflicting Spark classes.
 
@@ -398,7 +420,7 @@ val ds = List(Foo("Alice", 42), Foo("Bob", 43)).toDS
 
 | Apache Spark | Scala | Java | Modes |
 |--------------|-------|------|-------|
-| `4.x` (`4.0` – `4.2`) | `2.13` (`2.13.16+` / `.17+` / `.18+`) | `17+` | Classic & Spark Connect (`almond-spark` `0.16.0+`) |
+| `4.x` (`4.0` – `4.2`) | `2.13` (`2.13.16+` / `.17+` / `.18+`) | `17+` (with `--add-opens`) | Classic & Spark Connect (`almond-spark` `0.16.0+`) |
 | `3.x` (`3.0` – `3.5`) | `2.12`, `2.13` | `8` / `11` (`17+` with `--add-opens`) | Classic; Spark Connect with client `3.5.1+` |
 | `2.4` | `2.12` | `8` | Classic only |
 
@@ -465,7 +487,7 @@ The core `ammonite-spark` module can also be used directly from the standalone A
 
 Start Ammonite with `--class-based`, using Scala 2.12 or 2.13. The `--tmp-output-directory` option is also recommended, especially in tight network environments (Kubernetes, …), so Spark serves compiled REPL classes over its own RPC server via `spark.repl.class.outputDir` instead of an HTTP class server.
 
-Launch the [Almond fork of Ammonite](https://github.com/almond-sh/Ammonite) with [coursier](https://github.com/coursier/coursier) (Spark 4.x needs `--jvm 17` or later; use `--jvm 11` instead for Spark 3.x):
+Launch the [Almond fork of Ammonite](https://github.com/almond-sh/Ammonite) with [coursier](https://github.com/coursier/coursier) (Spark 4.x needs `--jvm 17` or later; use `--jvm 11` instead for Spark 3.x — on Java 17+, also pass the `--add-opens` options listed in [Quick start](#quick-start) via `--java-opt` or `JDK_JAVA_OPTIONS`):
 
 ```bash
 cs launch --jvm 17 --scala 2.13.18 \
