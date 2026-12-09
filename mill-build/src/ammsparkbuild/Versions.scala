@@ -16,12 +16,12 @@ object Versions {
   // Snapshot of the Almond fork of Ammonite (https://github.com/almond-sh/Ammonite), pinned to
   // a specific build of it: a timestamped version, rather than 3.1.1-SNAPSHOT that resolves to
   // whatever was last published (see Snapshots)
-  def ammonite = "3.1.1-20261204.141136-43"
+  def ammonite = "3.1.1-20261209.000555-49"
   // Same snapshot build as ammonite above, but snapshot build numbers are counted per module,
   // and these modules were added to the fork later than the others
-  def ammoniteDebugger   = "3.1.1-20261204.141136-6"
-  def ammoniteDirectives = "3.1.1-20261204.141136-10"
+  def ammoniteDebugger   = "3.1.1-20261209.000555-12"
+  def ammoniteDirectives = "3.1.1-20261209.000555-16"
 
   // Snapshot of Almond, pinned to a specific build too
-  def almond = "0.15.1-20261207.222901-158"
+  def almond = "0.15.1-20261209.121402-166"
 }
