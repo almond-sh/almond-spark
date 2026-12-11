@@ -23,5 +23,5 @@ object Versions {
   def ammoniteDirectives = "3.1.1-20261209.000555-16"
 
   // Snapshot of Almond, pinned to a specific build too
-  def almond = "0.15.1-20261209.121402-166"
+  def almond = "0.16.0"
 }
