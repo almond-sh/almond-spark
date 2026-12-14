@@ -20,7 +20,7 @@ object ProgressTests extends TestSuite {
     def canOutput(): Boolean                         = true
     def messageIdOpt: Option[String]                 = None
     def lastHtml: String =
-      synchronized(displayed.last.data(DisplayData.ContentType.html))
+      synchronized(displayed.last.detailedData(DisplayData.ContentType.html).asString.get)
   }
 
   val tests = Tests {
