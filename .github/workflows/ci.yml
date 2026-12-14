@@ -373,7 +373,8 @@ jobs:
       group: sonatype-central-publish-${{ github.repository }}
       cancel-in-progress: false
     env:
-      PUBLISH_ARTIFACTS: __:PublishModule.publishArtifacts
+      # 0.16.1 only re-publishes almond-spark, the other modules are unchanged since 0.16.0
+      PUBLISH_ARTIFACTS: almond-spark[_].publishArtifacts
     steps:
     - uses: actions/checkout@v7
       with:
@@ -389,13 +390,13 @@ jobs:
         if [[ "$GITHUB_REF" == refs/tags/* ]]; then
           # --shouldRelease false: the bundle is uploaded and validated on Sonatype Central, but has
           # to be published manually from https://central.sonatype.com/publishing/deployments
-          ./mill -i mill.scalalib.SonatypeCentralPublishModule/ --bundleName "almond-spark-${GITHUB_REF#refs/tags/v}" --shouldRelease false
+          ./mill -i mill.scalalib.SonatypeCentralPublishModule/ --publishArtifacts "$PUBLISH_ARTIFACTS" --bundleName "almond-spark-${GITHUB_REF#refs/tags/v}" --shouldRelease false
         else
           # make sure we publish a snapshot version, even if HEAD has a 'v*' tag
           for tag in $(git tag --points-at HEAD); do
             git tag -d "$tag"
           done
-          ./mill -i mill.scalalib.SonatypeCentralPublishModule/
+          ./mill -i mill.scalalib.SonatypeCentralPublishModule/ --publishArtifacts "$PUBLISH_ARTIFACTS"
         fi
       env:
         MILL_PGP_SECRET_BASE64: ${{ secrets.PUBLISH_SECRET_KEY }}

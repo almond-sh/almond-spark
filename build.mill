@@ -227,10 +227,11 @@ trait Connect extends CrossScalaModule with AmmSparkPublishModule with AmmSparkM
 object `almond-spark` extends Cross[AlmondSpark](Versions.scala)
 trait AlmondSpark     extends CrossScalaModule with AmmSparkPublishModule
     with AmmSparkMima {
-  def moduleDeps = super.moduleDeps ++ Seq(
-    core()
-  )
+  // 0.16.1 only re-publishes almond-spark (see PUBLISH_ARTIFACTS in ci.yml), so it depends on
+  // the released ammonite-spark 0.16.0 rather than on the core module of this build: the
+  // ammonite-spark version in its POM must be one that exists on Maven Central
   def mvnDeps = super.mvnDeps() ++ Seq(
+    mvn"sh.almond::ammonite-spark:0.16.0",
     Deps.jsoniterScalaCore,
     Deps.scalatags
   )
