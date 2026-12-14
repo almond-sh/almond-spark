@@ -181,10 +181,10 @@ object SendLog {
     val sendLog = new SendLog(f, commHandler, prefix = Option(prefix))
 
     val id = Id.generate()
-    val data = DisplayData(
-      Map(DisplayData.ContentType.text -> "", DisplayData.ContentType.html -> ""),
-      idOpt = Some(id)
-    )
+    val data = DisplayData.empty
+      .add(DisplayData.ContentType.text, "")
+      .add(DisplayData.ContentType.html, "")
+      .withId(id)
     outputHandler.display(data)
     // The JS code of jsInit opens a comm with that target once it's ready to receive logs
     val commName = s"${sendLog.commTarget}-starting"
@@ -192,13 +192,10 @@ object SendLog {
       commName,
       onOpen = (_, _) => {
         val msg = "See your browser developer console for detailed spark logs."
-        val updatedData = DisplayData(
-          Map(
-            DisplayData.ContentType.text -> msg,
-            DisplayData.ContentType.html -> s"<p>$msg</p>"
-          ),
-          idOpt = Some(id)
-        )
+        val updatedData = DisplayData.empty
+          .add(DisplayData.ContentType.text, msg)
+          .add(DisplayData.ContentType.html, s"<p>$msg</p>")
+          .withId(id)
         outputHandler.updateDisplay(updatedData)
         sendLog.start()
       }
