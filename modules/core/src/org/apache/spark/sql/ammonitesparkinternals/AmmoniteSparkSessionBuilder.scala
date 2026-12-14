@@ -460,17 +460,18 @@ object AmmoniteSparkSessionBuilder {
       .filter(_.nonEmpty)
       .flatMap(expandClassPathEntry)
 
-  def classpath(cl: ClassLoader): Stream[java.net.URL] =
+  /** The class path of `cl` and of its parents, the class path of `cl` first */
+  def classPathUrls(cl: ClassLoader): Seq[URL] =
     if (cl == null)
-      Stream()
+      Nil
     else {
-      val urls = cl match {
+      val urls: Seq[URL] = cl match {
         case ucl: java.net.URLClassLoader =>
-          ucl.getURLs.toStream
+          ucl.getURLs.toSeq
         case _ =>
           val viaBuiltinOpt =
             if (isBuiltinClassLoader(cl))
-              tryGetUrls(cl).map(_.toStream)
+              tryGetUrls(cl).map(_.toSeq)
             else
               None
           viaBuiltinOpt
@@ -478,17 +479,20 @@ object AmmoniteSparkSessionBuilder {
               if (cl.getClass.getName == "jdk.internal.loader.ClassLoaders$AppClassLoader")
                 Some {
                   expandClassPath(sys.props.getOrElse("java.class.path", ""))
-                    .toStream
                     .map(_.toUri.toURL)
                 }
               else
                 None
             }
-            .getOrElse(Stream.empty)
+            .getOrElse(Nil)
       }
 
-      urls #::: classpath(cl.getParent)
+      urls ++ classPathUrls(cl.getParent)
     }
+
+  @deprecated("Use classPathUrls instead", "0.16.2")
+  def classpath(cl: ClassLoader): Stream[java.net.URL] =
+    classPathUrls(cl).toStream
 
   private lazy val javaDirs = {
     val l = Seq(sys.props("java.home")) ++
@@ -557,15 +561,18 @@ object AmmoniteSparkSessionBuilder {
       done
     }
 
+  /** The class paths of the Ammonite class loaders at the bottom of the hierarchy of `cl` */
+  def userAddedClassPathUrls(cl: ClassLoader): Seq[Seq[URL]] =
+    cl match {
+      case cl: URLClassLoader if cl.getClass.getName == "ammonite.runtime.SpecialClassLoader" =>
+        cl.getURLs.toSeq +: userAddedClassPathUrls(cl.getParent)
+      case _ =>
+        Nil
+    }
+
+  @deprecated("Use userAddedClassPathUrls instead", "0.16.2")
   def userAddedClassPath(cl: ClassLoader): Stream[Seq[URL]] =
-    if (cl == null) Stream.empty
-    else
-      cl match {
-        case cl: URLClassLoader if cl.getClass.getName == "ammonite.runtime.SpecialClassLoader" =>
-          cl.getURLs.toSeq #:: userAddedClassPath(cl.getParent)
-        case _ =>
-          Stream.empty
-      }
+    userAddedClassPathUrls(cl).toStream
 
   /** The SparkSession that SparkSession.Builder#getOrCreate would return, if any */
   private[sql] def existingSession(): Option[SparkSession] =
@@ -813,14 +820,14 @@ class AmmoniteSparkSessionBuilder(implicit
 
         val cl = Thread.currentThread().getContextClassLoader
 
-        val sessionJars0 = AmmoniteSparkSessionBuilder.userAddedClassPath(cl).toVector.flatten
+        val sessionJars0 = AmmoniteSparkSessionBuilder.userAddedClassPathUrls(cl).flatten
           .filter(AmmoniteSparkSessionBuilder.shouldPassToSpark)
           .map(_.toURI)
 
         val firstNonSpecialClassLoader0 = firstNonSpecialClassLoader(cl).getOrElse {
           sys.error(s"No base class loader found in the hierarchy of $cl")
         }
-        val cp = AmmoniteSparkSessionBuilder.classpath(firstNonSpecialClassLoader0)
+        val cp = AmmoniteSparkSessionBuilder.classPathUrls(firstNonSpecialClassLoader0)
 
         (sessionJars0, cp)
 
@@ -832,7 +839,7 @@ class AmmoniteSparkSessionBuilder(implicit
           .filter(AmmoniteSparkSessionBuilder.shouldPassToSpark)
           .map(_.toURI)
 
-        val cp = AmmoniteSparkSessionBuilder.classpath(
+        val cp = AmmoniteSparkSessionBuilder.classPathUrls(
           replApi0
             .sess
             .frames
