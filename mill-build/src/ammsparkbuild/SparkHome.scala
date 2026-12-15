@@ -13,6 +13,9 @@ object SparkHome {
     "https://github.com/scala-cli/lightweight-spark-distrib/releases/download/v0.1.0/" +
       s"spark-$sparkVersion-bin-hadoop$hadoopVersion.tgz.tgz"
 
+  private def mavenCentralUrl = "https://repo1.maven.org/maven2/"
+  private def gcsMirrorUrl    = "https://maven-central.storage-download.googleapis.com/maven2/"
+
   private[ammsparkbuild] def download(url: String): os.Path = {
     val cache    = coursier.cache.FileCache()
     val artifact = coursier.util.Artifact(url)
@@ -25,11 +28,15 @@ object SparkHome {
   // Build a local Spark distribution and return its SPARK_HOME.
   // Download a lightweight Spark distrib, run its jar-fetching script, then
   // drop Spark's REPL jar in favour of our stubs.
+  // If useGcsMirror is true, the JARs that the distrib lists with Maven Central URLs are
+  // downloaded from Google's Maven Central mirror instead. COURSIER_REPOSITORIES doesn't
+  // apply to those, as they're downloaded from fixed URLs.
   def createDistributionUnder(
     workingDir: os.Path,
     sparkVersion: String,
     hadoopVersion: String,
-    extraJars: Seq[os.Path]
+    extraJars: Seq[os.Path],
+    useGcsMirror: Boolean
   ): os.Path = {
     val archive = download(distribUrl(sparkVersion, hadoopVersion))
 
@@ -40,6 +47,11 @@ object SparkHome {
       .filter(os.isDir)
       .find(_.last.startsWith(s"spark-$sparkVersion-"))
       .getOrElse(sys.error(s"No spark-$sparkVersion-* directory found after extracting $archive"))
+
+    if (useGcsMirror) {
+      val jarUrls = sparkDir / "fetch-jars" / "jar-urls"
+      os.write.over(jarUrls, os.read(jarUrls).replace(mavenCentralUrl, gcsMirrorUrl))
+    }
 
     // The lightweight distrib only ships a script that downloads the actual jars.
     // That's a bash script, that we can't run on Windows, where we download the

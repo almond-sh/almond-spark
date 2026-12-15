@@ -284,6 +284,18 @@ def testRepo: T[PathRef] = {
   }
 }
 
+// COURSIER_REPOSITORIES in the environment of the Mill client, if it's set (like on the CI).
+// A Task.Input, so that changing that variable is picked up.
+def coursierRepositoriesEnv = Task.Input {
+  Task.env.get("COURSIER_REPOSITORIES").map(_.trim).filter(_.nonEmpty)
+}
+
+// Whether COURSIER_REPOSITORIES lists Google's Maven Central mirror ("gcs"), in which case the
+// Spark distributions download their JARs from it rather than from Maven Central
+def useGcsMirror = Task {
+  coursierRepositoriesEnv().exists(_.split('|').map(_.trim).contains("gcs"))
+}
+
 object `spark-distribution` extends Cross[SparkDistributionModule](SparkVersions.sparkDistributions)
 trait SparkDistributionModule extends Cross.Module[SparkDistribution] {
 
@@ -315,7 +327,8 @@ trait SparkDistributionModule extends Cross.Module[SparkDistribution] {
       Task.dest,
       sparkVersion,
       crossValue.hadoopVersion,
-      extraJars = Seq(stubsModule.jar().path)
+      extraJars = Seq(stubsModule.jar().path),
+      useGcsMirror = useGcsMirror()
     )
 
     PathRef(sparkDir)
@@ -352,7 +365,8 @@ trait ConnectSparkDistributionModule extends Cross.Module[SparkDistribution] {
       crossValue.hadoopVersion,
       extraJars =
         if (Version(sparkVersion) >= firstSpark4Version) Nil
-        else Seq(ConnectDistribServer.serverJar(sparkVersion, scalaVersion()))
+        else Seq(ConnectDistribServer.serverJar(sparkVersion, scalaVersion())),
+      useGcsMirror = useGcsMirror()
     )
 
     PathRef(sparkDir)
@@ -460,13 +474,9 @@ trait AmmSparkTests extends TestModule with Snapshots {
   }
   // Repositories the tests fetch dependencies from, after the local test repository: those of
   // COURSIER_REPOSITORIES in the environment of the Mill client if it's set (like on the CI),
-  // ~/.ivy2/local and Maven Central otherwise. A Task.Input, so that changing that variable
-  // is picked up.
-  def testCoursierRepositories = Task.Input {
-    Task.env.get("COURSIER_REPOSITORIES")
-      .map(_.trim)
-      .filter(_.nonEmpty)
-      .getOrElse("ivy2Local|central")
+  // ~/.ivy2/local and Maven Central otherwise.
+  def testCoursierRepositories = Task {
+    coursierRepositoriesEnv().getOrElse("ivy2Local|central")
   }
   def forkEnv = super.forkEnv() ++ Seq(
     "COURSIER_REPOSITORIES" -> {
