@@ -57,7 +57,7 @@ object ConnectDistribServer {
             coursier.ModuleName(s"spark-connect_$sbv")
           ),
           coursier.version.VersionConstraint(sparkVersion)
-        ).withTransitive(false)
+        ).copy(transitive = false)
       )
       .run()
     files

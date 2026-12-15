@@ -34,7 +34,15 @@ implicit def millModuleBasePath: ModuleCtx.Nested =
     this
   )
 
-trait AmmSparkPublishModule extends PublishModule with Snapshots {
+// Have scalac report the details of deprecation and feature warnings, rather than just
+// a summary of them
+trait AmmSparkScalaModule extends ScalaModule {
+  def scalacOptions = Task {
+    super.scalacOptions() ++ Seq("-deprecation", "-feature")
+  }
+}
+
+trait AmmSparkPublishModule extends AmmSparkScalaModule with PublishModule with Snapshots {
   import mill.scalalib.publish.*
   def publishVersion = Task.Input {
     Task.env.getOrElse(
@@ -440,7 +448,7 @@ trait StandaloneClusterModule extends StandaloneCluster with Cross.Module[SparkD
   }
 }
 
-trait AmmSparkTests extends TestModule with Snapshots {
+trait AmmSparkTests extends AmmSparkScalaModule with TestModule with Snapshots {
   def testFramework = "utest.runner.Framework"
   // On Windows, Mill passes the classpath of forked tests via a JAR whose manifest lists
   // the actual class path entries by default. The Ammonite instances of the tests can't
@@ -539,7 +547,7 @@ def testLoggingDeps(sparkVersion: String): Seq[Dep] =
   }
 
 object `test-definitions` extends Cross[TestDefinitions](allScalaVersions)
-trait TestDefinitions     extends CrossScalaModule with WithPropertyFile
+trait TestDefinitions     extends CrossScalaModule with AmmSparkScalaModule with WithPropertyFile
     with WithDependencyResourceFile with Snapshots {
   def jvmId                  = "temurin:11"
   def javacOptions           = super.javacOptions() ++ Seq("--release", "8")

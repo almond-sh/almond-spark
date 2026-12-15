@@ -75,8 +75,9 @@ object AmmoniteSparkSession {
 
     val cp =
       if (replApi == null)
-        AmmoniteSparkSessionBuilder.userAddedClassPath(Thread.currentThread().getContextClassLoader)
-          .toVector.flatten
+        AmmoniteSparkSessionBuilder
+          .userAddedClassPathUrls(Thread.currentThread().getContextClassLoader)
+          .flatten
       else
         replApi.sess.frames.flatMap(_.classpath)
 
