@@ -183,3 +183,51 @@ def init(port, secret, pin_thread, jvm_spark_version):
     sc = _spark_context(gateway, entry_point.javaSparkContext())
     spark = _spark_session(sc, jspark)
     return spark, sc
+
+
+# Passing DataFrames between Scala and Python
+#
+# The JVM objects go through the entry point of the Py4J server: one side puts them there, and gets
+# a key for them, and the other side takes them back with that key.
+
+
+def _connected():
+    from pyspark import SparkContext
+
+    gateway = _connected_gateway or SparkContext._gateway
+    sc = SparkContext._active_spark_context
+    if gateway is None or sc is None or sc._jsc is None:
+        raise RuntimeError("PySpark not initialized, call initPySpark first")
+    return gateway, sc
+
+
+def dataframe_from_jvm(key):
+    """Wraps the JVM DataFrame put in the entry point under key in a PySpark DataFrame"""
+    import pyspark
+    from pyspark.sql import DataFrame, SparkSession
+
+    gateway, sc = _connected()
+    jdf = gateway.entry_point.take(key)
+    jspark = jdf.sparkSession()
+    if not sc._jsc.sc().equals(jspark.sparkContext()):
+        raise RuntimeError(
+            "This DataFrame belongs to another SparkContext than the one of PySpark, call "
+            "initPySpark with its session first"
+        )
+    session = SparkSession._instantiatedSession
+    if session is None or not session._jsparkSession.equals(jspark):
+        # Doesn't replace the session SparkSession.builder.getOrCreate() returns
+        session = SparkSession(sc, jspark)
+    if _major_minor(pyspark.__version__) < (3, 3):
+        # DataFrame only accepts a SparkSession since Spark 3.3
+        return DataFrame(jdf, session._wrapped)
+    return DataFrame(jdf, session)
+
+
+def dataframe_to_jvm(df):
+    """Puts the JVM DataFrame that a PySpark DataFrame wraps in the entry point, returns its key"""
+    jdf = getattr(df, "_jdf", None)
+    if jdf is None:
+        raise TypeError("Expected a PySpark DataFrame, got " + type(df).__name__)
+    gateway, _ = _connected()
+    return gateway.entry_point.put(jdf)

@@ -7,8 +7,8 @@ import java.util.Locale
 
 import scala.util.Properties
 
-/** Python environments with PySpark, for the PySpark tests, created with [[https://docs.astral.sh/uv
-  * uv]]
+/** Python environments with PySpark, for the PySpark tests, created with
+  * [[https://docs.astral.sh/uv uv]]
   */
 object PythonEnv {
 
@@ -18,6 +18,16 @@ object PythonEnv {
   def pythonVersion(sparkVersion: String): String =
     if (sparkVersion.startsWith("3.")) "3.11"
     else "3.12"
+
+  /** pandas, PyArrow, and NumPy versions to install along with a PySpark version
+    *
+    * PySpark needs them for `toPandas`, pandas UDFs, and the like. They're pinned to versions known
+    * to work with the PySpark versions we test, rather than the latest ones, that older PySpark
+    * versions don't always support.
+    */
+  def sqlDependencies(sparkVersion: String): Seq[String] =
+    if (sparkVersion.startsWith("3.")) Seq("pandas==2.2.3", "pyarrow==17.0.0", "numpy==1.26.4")
+    else Seq("pandas==2.3.3", "pyarrow==21.0.0", "numpy==2.3.4")
 
   /** A uv launcher, downloaded from its GitHub releases */
   def uv(): os.Path = {
@@ -30,8 +40,8 @@ object PythonEnv {
       if (Properties.isWin) s"$arch-pc-windows-msvc"
       else if (Properties.isMac) s"$arch-apple-darwin"
       else s"$arch-unknown-linux-gnu"
-    val ext          = if (Properties.isWin) "zip" else "tar.gz"
-    val url          = s"https://github.com/astral-sh/uv/releases/download/$uvVersion/uv-$target.$ext"
+    val ext = if (Properties.isWin) "zip" else "tar.gz"
+    val url = s"https://github.com/astral-sh/uv/releases/download/$uvVersion/uv-$target.$ext"
     val archiveCache = ArchiveCache()
     val dir = archiveCache.get(Artifact(url)).unsafeRun()(using archiveCache.cache.ec) match {
       case Left(err)  => throw new Exception(s"Error downloading $url", err)
@@ -44,7 +54,8 @@ object PythonEnv {
     }
   }
 
-  /** Creates a virtual environment at `dest`, with PySpark `sparkVersion` installed in it
+  /** Creates a virtual environment at `dest`, with PySpark `sparkVersion` and its SQL dependencies
+    * installed in it
     *
     * Its Python is one managed by uv, as these ship the shared Python library that ScalaPy loads,
     * which the Python of the system doesn't always have.
@@ -57,7 +68,15 @@ object PythonEnv {
     val python =
       if (Properties.isWin) dest / "Scripts" / "python.exe"
       else dest / "bin" / "python"
-    os.proc(uv, "pip", "install", "--python", python, s"pyspark==$sparkVersion")
+    os.proc(
+      uv,
+      "pip",
+      "install",
+      "--python",
+      python,
+      s"pyspark==$sparkVersion",
+      sqlDependencies(sparkVersion)
+    )
       .call(env = env, stdout = os.Inherit)
     dest
   }

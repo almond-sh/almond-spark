@@ -3,10 +3,11 @@ package org.apache.spark.sql.ammonitesparkinternals
 import java.net.InetAddress
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
-import java.util.{Base64, Locale}
+import java.util.concurrent.ConcurrentHashMap
+import java.util.{Base64, Locale, UUID}
 
 import org.apache.spark.api.java.JavaSparkContext
-import org.apache.spark.sql.SparkSession
+import org.apache.spark.sql.{DataFrame, Dataset, SparkSession}
 
 import scala.io.Source
 
@@ -26,13 +27,30 @@ import scala.io.Source
   */
 private[sql] object PySparkGateway {
 
-  /** What Python gets via `gateway.entry_point`: the SparkSession to wrap in PySpark classes */
+  /** What Python gets via `gateway.entry_point`
+    *
+    * It gives Python the SparkSession to wrap in PySpark classes, and the JVM objects passed
+    * between Scala and Python (see [[toPython]] and [[fromPython]]).
+    */
   final class EntryPoint {
     @volatile private var current: SparkSession = _
     private[PySparkGateway] def set(session: SparkSession): Unit =
       current = session
-    def session(): SparkSession                = current
+    def session(): SparkSession              = current
     def javaSparkContext(): JavaSparkContext = new JavaSparkContext(current.sparkContext)
+
+    private val objects = new ConcurrentHashMap[String, AnyRef]
+
+    /** Keeps `obj` until [[take]] is called with the returned key */
+    def put(obj: AnyRef): String = {
+      val key = UUID.randomUUID().toString
+      objects.put(key, obj)
+      key
+    }
+    def take(key: String): AnyRef =
+      Option(objects.remove(key)).getOrElse {
+        throw new NoSuchElementException(s"No object with key $key")
+      }
   }
 
   private final class Server(
@@ -173,6 +191,27 @@ private[sql] object PySparkGateway {
     }
   }
 
+  private def module() = {
+    if (synchronized(serverOpt.isEmpty))
+      throw new IllegalStateException("PySpark not initialized, call initPySpark first")
+    me.shadaj.scalapy.py.module(moduleName)
+  }
+
+  /** A PySpark DataFrame wrapping `ds` (as a DataFrame) */
+  def toPython(ds: Dataset[_]): me.shadaj.scalapy.py.Dynamic = {
+    val key = server().entryPoint.put(ds.toDF())
+    module().dataframe_from_jvm(key)
+  }
+
+  /** The JVM DataFrame that a PySpark DataFrame wraps */
+  def fromPython(df: me.shadaj.scalapy.py.Any): DataFrame = {
+    val key = module().dataframe_to_jvm(df).as[String]
+    server().entryPoint.take(key) match {
+      case df0: Dataset[_] => df0.toDF()
+      case other           => throw new IllegalArgumentException(s"Not a DataFrame: $other")
+    }
+  }
+
   /** Runs Python code, via ScalaPy
     *
     * ScalaPy is only a compile-time dependency of ammonite-spark: users that want to use PySpark
@@ -182,8 +221,8 @@ private[sql] object PySparkGateway {
   private object Python {
 
     /** Lets almond-scalapy, if it's around, point ScalaPy at the Python of the environment we run
-      * in (`VIRTUAL_ENV`, or the `python3` in the `PATH`), like `almond.scalapy.initPython()`
-      * does, in case it wasn't called yet. That needs to happen before ScalaPy loads Python.
+      * in (`VIRTUAL_ENV`, or the `python3` in the `PATH`), like `almond.scalapy.initPython()` does,
+      * in case it wasn't called yet. That needs to happen before ScalaPy loads Python.
       */
     private lazy val configureEnvironment: Unit = {
       val alreadyConfigured =

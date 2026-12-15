@@ -318,7 +318,9 @@ class TestRepl {
   }
 
   def fail(input: String, failureCheck: String => Boolean = _ => true) = {
-    val (processed, out, _, warning, error, info) = run(input, 0)
+    // Not 0, whose wrapper class name (cmd0) would clash with the one of the first command of the
+    // session, whose class would then be run instead
+    val (processed, out, _, warning, error, info) = run(input, currentLine)
 
     processed match {
       case Res.Success(v) => assert { identity(v); identity(allOutput); false }

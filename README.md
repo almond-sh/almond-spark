@@ -258,12 +258,26 @@ df.toPandas()
 
 ```scala
 spark.table("doubled").count() // 10
+
+import spark.implicits._
+import org.apache.spark.sql.PySparkInterop._
+val people = Seq(("alice", 30), ("bob", 17)).toDF("name", "age")
+```
+
+```python
+%%python -i people -o adults:DataFrame
+adults = people.filter("age >= 18")
+```
+
+```scala
+adults.count() // 1
 ```
 
 The Python environment ScalaPy uses (the active virtual environment, or the `python3` of the `PATH`, see [almond-scalapy](https://github.com/almond-sh/almond-scalapy#python-environment-detection)) needs the PySpark version matching the Spark version of the session, like `pip install pyspark==3.5.8`. If PySpark isn't installed there, the `python` directory of the Spark distribution at `SPARK_HOME` is used instead.
 
-- **One session**: Python and Scala share the same `SparkSession`, in the same JVM — temporary views, cached data, and configuration set from either side are visible from the other, and the jobs started from Python get [progress bars](#progress-bars) like the others
+- **One session**: Python and Scala share the same `SparkSession`, in the same JVM — temporary views, cached data, configuration, and UDFs (Scala, Python, or pandas ones) registered from either side are visible from the other, and the jobs started from Python get [progress bars](#progress-bars) like the others
 - **Values**: the `-i` / `-o` options of `%%python` cells pass values between Scala and Python, like `%%python -o total:Long` to get a `total` computed in Python as a Scala `Long`
+- **DataFrames**: once `org.apache.spark.sql.PySparkInterop._` is imported, `-i` also passes Scala DataFrames and Datasets to Python as PySpark DataFrames, and `-o name:DataFrame` gets PySpark DataFrames back as Scala ones. Both sides use the same JVM objects, nothing is copied. `PySparkInterop.toPython` / `PySparkInterop.fromPython` do the same from Scala code
 - **Names and sessions**: `initPySpark(session, sessionName = "spark", contextName = "sc")` binds `session` (the active one by default) under other names. Call it again after creating a new session, to have Python use it
 - **Python workers**: Python functions (UDFs, RDD lambdas, …) run in Python worker processes that the executors launch. With a `local` master, they use the same Python as the kernel. Otherwise, the executors need a Python with the same PySpark version installed, picked with the `spark.pyspark.python` configuration or the `PYSPARK_PYTHON` environment variable as with `spark-submit`
 - Don't create a `SparkSession` from Python before calling `initPySpark`: PySpark would start a JVM of its own for it

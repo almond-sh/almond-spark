@@ -7,7 +7,7 @@ Run the PySpark tests (`%%python` commands of [ammonite-scalapy](https://github.
 ```
 $ ./mill pyspark-tests._.testForked
 ```
-This command downloads [uv](https://docs.astral.sh/uv/), and creates a Python virtual environment with the PySpark version matching the Spark version of each test module, which takes a few hundred MB each.
+This command downloads [uv](https://docs.astral.sh/uv/), and creates a Python virtual environment with the PySpark version matching the Spark version of each test module (along with pandas and PyArrow, at versions pinned in `PythonEnv.scala`), which takes a few hundred MB each.
 
 Run the tests against a standalone cluster with
 ```
