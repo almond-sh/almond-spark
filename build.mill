@@ -193,12 +193,16 @@ trait Core  extends CrossScalaModule with WithPropertyFile with AmmSparkPublishM
     val needs =
       if (scalaVersion().startsWith("2.12.")) "v0.9.0"
       else "v0.13.0"
+    // Versions that were tagged, but whose release didn't include this module
+    // (0.16.1 only published almond-spark)
+    val notPublished = Set("0.16.1")
     os.proc("git", "tag", "--merged", "HEAD^", "--contains", needs)
       .call()
       .out.lines()
       .map(_.trim)
       .filter(_.startsWith("v"))
       .map(_.stripPrefix("v"))
+      .filterNot(notPublished)
   }
 
   object test extends ScalaTests with TestModule.Utest with Snapshots {
@@ -280,6 +284,18 @@ def testRepo: T[PathRef] = {
   }
 }
 
+// COURSIER_REPOSITORIES in the environment of the Mill client, if it's set (like on the CI).
+// A Task.Input, so that changing that variable is picked up.
+def coursierRepositoriesEnv = Task.Input {
+  Task.env.get("COURSIER_REPOSITORIES").map(_.trim).filter(_.nonEmpty)
+}
+
+// Whether COURSIER_REPOSITORIES lists Google's Maven Central mirror ("gcs"), in which case the
+// Spark distributions download their JARs from it rather than from Maven Central
+def useGcsMirror = Task {
+  coursierRepositoriesEnv().exists(_.split('|').map(_.trim).contains("gcs"))
+}
+
 object `spark-distribution` extends Cross[SparkDistributionModule](SparkVersions.sparkDistributions)
 trait SparkDistributionModule extends Cross.Module[SparkDistribution] {
 
@@ -311,7 +327,8 @@ trait SparkDistributionModule extends Cross.Module[SparkDistribution] {
       Task.dest,
       sparkVersion,
       crossValue.hadoopVersion,
-      extraJars = Seq(stubsModule.jar().path)
+      extraJars = Seq(stubsModule.jar().path),
+      useGcsMirror = useGcsMirror()
     )
 
     PathRef(sparkDir)
@@ -348,7 +365,8 @@ trait ConnectSparkDistributionModule extends Cross.Module[SparkDistribution] {
       crossValue.hadoopVersion,
       extraJars =
         if (Version(sparkVersion) >= firstSpark4Version) Nil
-        else Seq(ConnectDistribServer.serverJar(sparkVersion, scalaVersion()))
+        else Seq(ConnectDistribServer.serverJar(sparkVersion, scalaVersion())),
+      useGcsMirror = useGcsMirror()
     )
 
     PathRef(sparkDir)
@@ -454,10 +472,16 @@ trait AmmSparkTests extends TestModule with Snapshots {
         "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED"
       )
   }
+  // Repositories the tests fetch dependencies from, after the local test repository: those of
+  // COURSIER_REPOSITORIES in the environment of the Mill client if it's set (like on the CI),
+  // ~/.ivy2/local and Maven Central otherwise.
+  def testCoursierRepositories = Task {
+    coursierRepositoriesEnv().getOrElse("ivy2Local|central")
+  }
   def forkEnv = super.forkEnv() ++ Seq(
     "COURSIER_REPOSITORIES" -> {
       val repoUrl = testRepo().path.toNIO.toUri.toASCIIString
-      s"$repoUrl|central"
+      s"$repoUrl|${testCoursierRepositories()}"
     }
   )
 }
