@@ -193,12 +193,16 @@ trait Core  extends CrossScalaModule with WithPropertyFile with AmmSparkPublishM
     val needs =
       if (scalaVersion().startsWith("2.12.")) "v0.9.0"
       else "v0.13.0"
+    // Versions that were tagged, but whose release didn't include this module
+    // (0.16.1 only published almond-spark)
+    val notPublished = Set("0.16.1")
     os.proc("git", "tag", "--merged", "HEAD^", "--contains", needs)
       .call()
       .out.lines()
       .map(_.trim)
       .filter(_.startsWith("v"))
       .map(_.stripPrefix("v"))
+      .filterNot(notPublished)
   }
 
   object test extends ScalaTests with TestModule.Utest with Snapshots {
