@@ -373,6 +373,7 @@ docker run -t $(if [ "$INTERACTIVE" = 1 ]; then echo -i; fi) --rm \
   -v "$HADOOP_CONF_CACHE:/etc/hadoop/conf" \
   -v "$(pwd):/workspace" \
   $(if [ ! -z ${SPARK_LOG_CONSOLE+x} ]; then echo "" -e SPARK_LOG_CONSOLE; fi) \
+  -e COURSIER_REPOSITORIES \
   -e HADOOP_CLUSTER_VERSION \
   -e INPUT_TXT_URL \
   -w /workspace \

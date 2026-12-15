@@ -454,10 +454,20 @@ trait AmmSparkTests extends TestModule with Snapshots {
         "--add-opens=java.security.jgss/sun.security.krb5=ALL-UNNAMED"
       )
   }
+  // Repositories the tests fetch dependencies from, after the local test repository: those of
+  // COURSIER_REPOSITORIES in the environment of the Mill client if it's set (like on the CI),
+  // ~/.ivy2/local and Maven Central otherwise. A Task.Input, so that changing that variable
+  // is picked up.
+  def testCoursierRepositories = Task.Input {
+    Task.env.get("COURSIER_REPOSITORIES")
+      .map(_.trim)
+      .filter(_.nonEmpty)
+      .getOrElse("ivy2Local|central")
+  }
   def forkEnv = super.forkEnv() ++ Seq(
     "COURSIER_REPOSITORIES" -> {
       val repoUrl = testRepo().path.toNIO.toUri.toASCIIString
-      s"$repoUrl|central"
+      s"$repoUrl|${testCoursierRepositories()}"
     }
   )
 }
