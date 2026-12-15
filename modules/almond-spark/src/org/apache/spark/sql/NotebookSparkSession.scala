@@ -24,4 +24,16 @@ object NotebookSparkSession {
   def sync(session: SparkSession = null)(implicit replApi: ReplAPI): SparkSession =
     AmmoniteSparkSession.sync(session)
 
+  /** Makes a [[SparkSession]] available to PySpark, in `%%python` cells
+    *
+    * See [[AmmoniteSparkSession.initPySpark]]. Call `almond.scalapy.initPython()` before this, to
+    * enable `%%python` cells.
+    */
+  def initPySpark(
+    session: SparkSession = null,
+    sessionName: String = "spark",
+    contextName: String = "sc"
+  ): Unit =
+    AmmoniteSparkSession.initPySpark(session, sessionName, contextName)
+
 }

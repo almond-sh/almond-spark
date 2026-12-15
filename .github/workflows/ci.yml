@@ -28,6 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       local-tests: ${{ steps.list.outputs.local-tests }}
+      pyspark-tests: ${{ steps.list.outputs.pyspark-tests }}
       standalone-tests: ${{ steps.list.outputs.standalone-tests }}
       yarn-tests: ${{ steps.list.outputs.yarn-tests }}
       local-spark-distrib-tests: ${{ steps.list.outputs.local-spark-distrib-tests }}
@@ -45,7 +46,7 @@ jobs:
         disableFallback: true
     - id: list
       run: |
-        MODULES="local-tests standalone-tests yarn-tests local-spark-distrib-tests yarn-spark-distrib-tests connect-tests connect-spark-distrib-tests k8s-spark-distrib-tests"
+        MODULES="local-tests pyspark-tests standalone-tests yarn-tests local-spark-distrib-tests yarn-spark-distrib-tests connect-tests connect-spark-distrib-tests k8s-spark-distrib-tests"
         SELECTOR="{$(echo $MODULES | tr ' ' ',')}[_].testForked"
         HEAD_SHA="$(git rev-parse HEAD)"
         SELECTIVE=false
@@ -104,6 +105,23 @@ jobs:
     - run: |
         CROSS="$(echo '${{ matrix.cross }}' | sed 's/\./_/g; s/-/__/g')"
         ./mill "local-tests.$CROSS.testForked"
+
+  pyspark-tests:
+    needs: list-tests
+    if: needs.list-tests.outputs.pyspark-tests != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cross: ${{ fromJson(needs.list-tests.outputs.pyspark-tests) }}
+    steps:
+    - uses: actions/checkout@v7
+    - uses: coursier/cache-action@v9
+      with:
+        disableFallback: true
+    - run: |
+        CROSS="$(echo '${{ matrix.cross }}' | sed 's/\./_/g; s/-/__/g')"
+        ./mill "pyspark-tests.$CROSS.testForked"
 
   standalone-tests:
     needs: list-tests

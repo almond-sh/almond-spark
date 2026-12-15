@@ -3,6 +3,12 @@ Run the tests with `local` master with
 $ ./mill local-tests._.testForked
 ```
 
+Run the PySpark tests (`%%python` commands of [ammonite-scalapy](https://github.com/almond-sh/almond-scalapy) using the session created from Scala) with
+```
+$ ./mill pyspark-tests._.testForked
+```
+This command downloads [uv](https://docs.astral.sh/uv/), and creates a Python virtual environment with the PySpark version matching the Spark version of each test module, which takes a few hundred MB each.
+
 Run the tests against a standalone cluster with
 ```
 $ ./mill standalone-tests.testForked

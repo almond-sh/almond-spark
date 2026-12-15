@@ -45,7 +45,10 @@ object Deps {
   def slf4jApi(version: String) = mvn"org.slf4j:slf4j-api:$version"
   def scalaKernelApi            = mvn"sh.almond::scala-kernel-api:${Versions.almond}"
   def almondApi                 = mvn"sh.almond::api:${Versions.almond}"
-  def scalatags                 = mvn"com.lihaoyi::scalatags:0.13.1"
+  // Compile-time only: users that want PySpark load ScalaPy themselves, typically along with
+  // almond-scalapy or ammonite-scalapy
+  def scalapy   = mvn"me.shadaj::scalapy-core:0.5.2"
+  def scalatags = mvn"com.lihaoyi::scalatags:0.13.1"
   // The Spark Connect client ammonite-spark-connect is compiled against. Only the 3.5 line is
   // built for both Scala 2.12 and 2.13, and the types it exposes that Spark 4 moved
   // (Artifact, the session and builder classes) are all accessed reflectively.

@@ -31,6 +31,7 @@ The sections below focus on Almond notebooks. See [Using from Ammonite](#using-f
   - [Syncing dependencies and filtering JARs](#syncing-dependencies-and-filtering-jars)
 - [Displaying DataFrames as HTML tables](#displaying-dataframes-as-html-tables)
 - [Toree `%%sql` cell magics](#toree-sql-cell-magics)
+- [PySpark in `%%python` cells](#pyspark-in-python-cells) *(experimental)*
 - [Cluster managers and Hive](#cluster-managers-and-hive)
   - [Standalone cluster](#standalone-cluster)
   - [YARN cluster](#yarn-cluster)
@@ -224,6 +225,50 @@ almond.spark.ToreeSql.sqlLimit = 20
 ```
 
 These magics used to be in a separate `almond-toree-spark` module, which isn't published anymore. Load `almond-spark` instead.
+
+## PySpark in `%%python` cells
+
+> [!WARNING]
+> PySpark support is new and experimental, and available in versions after `0.16.0`. Please [report](https://github.com/almond-sh/almond-spark/issues) any issue you run into.
+
+[almond-scalapy](https://github.com/almond-sh/almond-scalapy) adds `%%python` cells to Almond, that run Python in the kernel process via [ScalaPy](https://scalapy.dev). `NotebookSparkSession.initPySpark` makes the `SparkSession` created from Scala available to them, as PySpark `spark` and `sc` objects:
+
+```scala
+//> using dep org.apache.spark::spark-sql:3.5.8
+//> using dep sh.almond::almond-spark:<version>
+//> using dep me.shadaj::scalapy-core:0.5.2
+//> using dep sh.almond::almond-scalapy:0.16.0
+
+import org.apache.spark.sql._
+
+val spark = NotebookSparkSession.builder()
+  .master("local[*]")
+  .getOrCreate()
+
+almond.scalapy.initPython()
+NotebookSparkSession.initPySpark(spark)
+```
+
+```python
+%%python
+df = spark.range(10).selectExpr("id", "id * 2 AS doubled")
+df.createOrReplaceTempView("doubled")
+df.toPandas()
+```
+
+```scala
+spark.table("doubled").count() // 10
+```
+
+The Python environment ScalaPy uses (the active virtual environment, or the `python3` of the `PATH`, see [almond-scalapy](https://github.com/almond-sh/almond-scalapy#python-environment-detection)) needs the PySpark version matching the Spark version of the session, like `pip install pyspark==3.5.8`. If PySpark isn't installed there, the `python` directory of the Spark distribution at `SPARK_HOME` is used instead.
+
+- **One session**: Python and Scala share the same `SparkSession`, in the same JVM — temporary views, cached data, and configuration set from either side are visible from the other, and the jobs started from Python get [progress bars](#progress-bars) like the others
+- **Values**: the `-i` / `-o` options of `%%python` cells pass values between Scala and Python, like `%%python -o total:Long` to get a `total` computed in Python as a Scala `Long`
+- **Names and sessions**: `initPySpark(session, sessionName = "spark", contextName = "sc")` binds `session` (the active one by default) under other names. Call it again after creating a new session, to have Python use it
+- **Python workers**: Python functions (UDFs, RDD lambdas, …) run in Python worker processes that the executors launch. With a `local` master, they use the same Python as the kernel. Otherwise, the executors need a Python with the same PySpark version installed, picked with the `spark.pyspark.python` configuration or the `PYSPARK_PYTHON` environment variable as with `spark-submit`
+- Don't create a `SparkSession` from Python before calling `initPySpark`: PySpark would start a JVM of its own for it
+
+`initPySpark` starts a [Py4J](https://www.py4j.org) server in the kernel JVM, that PySpark connects to (see [INTERNALS.md](INTERNALS.md#how-does-pyspark-use-the-session-created-from-scala)). From Ammonite, call `AmmoniteSparkSession.initPySpark` after `almond.scalapy.Ammonite.initPython()`, from [ammonite-scalapy](https://github.com/almond-sh/almond-scalapy#python-commands-in-ammonite). Spark Connect sessions aren't supported: from Python, connect to the same server with PySpark's own `SparkSession.builder.remote(…)` instead.
 
 ## Cluster managers and Hive
 
