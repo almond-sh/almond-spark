@@ -23,6 +23,16 @@ The code entered by the user during the session is compiled and results in extra
 
 See the [README](README.md#notebooksparksession-vs-sparksession) for what `NotebookSparkSession.builder()` / `AmmoniteSparkSession.builder()` does on top of `SparkSession.builder()`.
 
+## How does PySpark use the session created from Scala?
+
+PySpark drives the JVM via [Py4J](https://www.py4j.org). Usually, it launches a JVM with `spark-submit` itself, that starts a Py4J server and reports its port and secret back; conversely, when `spark-submit` launches Python, it passes them to it via `PYSPARK_GATEWAY_PORT` and `PYSPARK_GATEWAY_SECRET`. With almond-scalapy, Python runs in the Ammonite or Almond process, embedded by ScalaPy, and the JVM is already there.
+
+So `AmmoniteSparkSession.initPySpark` starts a Py4J server in the JVM, like Spark's own `Py4JServer` does (a `ClientServer` if Python threads are pinned to JVM threads, the default since Spark 3.2, a `GatewayServer` otherwise), but with an entry point giving the `SparkSession` to wrap. It then runs `ammonite_spark_pyspark.py` via ScalaPy, which has `pyspark.java_gateway.launch_gateway` connect to that server (setting `PYSPARK_GATEWAY_PORT` and `PYSPARK_GATEWAY_SECRET` for it), and wraps the JVM `SparkContext` and `SparkSession` in PySpark ones, rather than having PySpark create new ones. Along the way, it keeps PySpark from installing its `SIGINT` handler (the Python main thread is a JVM thread there, and the handler would take `SIGINT` away from Ammonite and Almond), and from stopping the JVM `SparkContext` if wrapping it fails. The Py4J server is kept for the lifetime of the JVM, so that later calls (for new sessions) reuse the same connection.
+
+DataFrames are passed between Scala and Python (`PySparkInterop`) through the entry point of the Py4J server too: one side puts the JVM `DataFrame` there and gets a key for it, and the other side takes it back with that key, wrapping it in a PySpark `DataFrame` on the Python side.
+
+Executors run Python functions in Python worker processes, like with `spark-submit`. With a `local` master, these run the Python ScalaPy loaded, unless `spark.pyspark.python` or `PYSPARK_PYTHON` say otherwise.
+
 ## What about Spark Connect?
 
 Under [Spark Connect](https://spark.apache.org/docs/latest/spark-connect-overview.html), the Ammonite process is no longer the driver, so most of the above doesn't apply: there is no `spark.jars` / `spark.yarn.jars` to compute, no class server, and no `SparkContext`. The classes compiled at the prompt and the JARs loaded in the session are uploaded to the server as *artifacts* over gRPC instead. That lives in a separate module and artifact, `sh.almond::ammonite-spark-connect` — the Connect client and classic `spark-sql` can't share a class path. See [CONNECT.md](CONNECT.md) for the details, and the [README](README.md#using-with-spark-connect) for how to use it.

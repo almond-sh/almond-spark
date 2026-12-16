@@ -180,8 +180,11 @@ class TestRepl {
       //
       // ...except for the empty 0-line fragment, and the entire fragment,
       // both of which are complete.
-      for (incomplete <- commandText.inits.toSeq.drop(1).dropRight(1))
-        assert(ammonite.compiler.Parsers.split(incomplete.mkString(Util.newLine)).isEmpty)
+      //
+      // Cell magic commands (%%python, …) aren't Scala code, and are left to execute hooks.
+      if (!isCellMagic(commandText.mkString(Util.newLine)))
+        for (incomplete <- commandText.inits.toSeq.drop(1).dropRight(1))
+          assert(ammonite.compiler.Parsers.split(incomplete.mkString(Util.newLine)).isEmpty)
 
       // Finally, actually run the complete command text through the
       // interpreter and make sure the output is what we expect
@@ -265,6 +268,10 @@ class TestRepl {
     }
   }
 
+  /** Whether `input` is a cell magic command, like `%%python`, that execute hooks handle */
+  private def isCellMagic(input: String): Boolean =
+    input.startsWith("%%")
+
   def run(input: String, index: Int) = {
 
     outBytes.reset()
@@ -272,12 +279,18 @@ class TestRepl {
     warningBuffer.clear()
     errorBuffer.clear()
     infoBuffer.clear()
-    val splitted = ammonite.compiler.Parsers.split(input) match {
-      case None               => sys.error(s"No result when splitting input '$input'")
-      case Some(Left(error))  => sys.error(s"Error when splitting input '$input': $error")
-      case Some(Right(stmts)) => stmts
-    }
-    val processed = interp.processLine(
+    val splitted =
+      if (isCellMagic(input))
+        // only used if the execute hooks leave the command as is, which fails anyway
+        Nil
+      else
+        ammonite.compiler.Parsers.split(input) match {
+          case None               => sys.error(s"No result when splitting input '$input'")
+          case Some(Left(error))  => sys.error(s"Error when splitting input '$input': $error")
+          case Some(Right(stmts)) => stmts
+        }
+    // Like the actual REPL, run the execute hooks first
+    val processed = interp.processCommand(
       input,
       splitted,
       index,
@@ -305,7 +318,9 @@ class TestRepl {
   }
 
   def fail(input: String, failureCheck: String => Boolean = _ => true) = {
-    val (processed, out, _, warning, error, info) = run(input, 0)
+    // Not 0, whose wrapper class name (cmd0) would clash with the one of the first command of the
+    // session, whose class would then be run instead
+    val (processed, out, _, warning, error, info) = run(input, currentLine)
 
     processed match {
       case Res.Success(v) => assert { identity(v); identity(allOutput); false }

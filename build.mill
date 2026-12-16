@@ -188,6 +188,7 @@ trait Core  extends CrossScalaModule with WithPropertyFile with AmmSparkPublishM
   def artifactName = "ammonite-spark"
   def compileMvnDeps = super.compileMvnDeps() ++ Seq(
     Deps.ammoniteReplApi,
+    Deps.scalapy,
     Deps.sparkSql(scalaVersion())
   )
   def mvnDeps = super.mvnDeps() ++ Seq(
@@ -621,6 +622,46 @@ trait LocalTests     extends ScalaModule with Cross.Module[SparkMaven] with With
     // class path of the JVMs ScriptFileTests runs scripts in
     "AMMSPARK_AMMONITE_CLASSPATH" ->
       resolvedRunMvnDeps().map(_.path.toString).mkString(java.io.File.pathSeparator)
+  )
+}
+
+// The Spark versions whose PySpark is tested, with ScalaPy and ammonite-scalapy. Each of them needs
+// a Python environment with the matching PySpark (more than 300 MB), so we only test a few.
+lazy val pysparkValues: Seq[SparkMaven] = Seq(
+  SparkMaven("3.5.8", Versions.scala213, "8"),
+  SparkMaven("3.5.8", Versions.scala212, "8"),
+  SparkMaven("4.2.0", spark4ScalaVersions("4.2.0"), "17")
+)
+
+// PySpark using the SparkSession created from Scala, from %%python commands (see
+// AmmoniteSparkSession.initPySpark)
+object `pyspark-tests` extends Cross[PySparkTests](pysparkValues)
+trait PySparkTests     extends ScalaModule with Cross.Module[SparkMaven] with SparkTestsJvm
+    with AmmSparkTests {
+
+  private def sv = crossValue.scalaVersion
+  def sparkJvmId = crossValue.jvmId
+
+  def scalaVersion = sv
+
+  def moduleDeps = Seq(
+    `test-definitions`(sv)
+  )
+
+  def mvnDeps =
+    super.mvnDeps() ++
+      Seq(Deps.utest) ++
+      testLoggingDeps(crossValue.sparkVersion)
+
+  /** A Python virtual environment with the PySpark version matching the Spark version we test */
+  def pythonEnv = Task {
+    PathRef(PythonEnv.create(Task.dest / "venv", crossValue.sparkVersion))
+  }
+
+  def forkEnv = super.forkEnv() ++ Seq(
+    "AMMSPARK_SPARK_VERSION" -> crossValue.sparkVersion,
+    // ammonite-scalapy loads the Python of this environment in the tests, via ScalaPy
+    "VIRTUAL_ENV" -> pythonEnv().path.toString
   )
 }
 
